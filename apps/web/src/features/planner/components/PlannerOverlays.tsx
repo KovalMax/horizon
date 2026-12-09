@@ -498,10 +498,13 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                           initialOffsets={
                             editingEvent?.myReminderOffsetsMinutes
                           }
-                          disabled={eventAllDay}
+                          daysOnly={eventAllDay}
                         />
                         {eventAllDay && (
-                          <p>Reminders are available for timed events.</p>
+                          <p>
+                            All-day reminders are sent at 9:00 a.m. in the
+                            event’s time zone.
+                          </p>
                         )}
                       </>
                     )}

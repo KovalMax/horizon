@@ -8,6 +8,7 @@ import {
 } from "../domain";
 import { AppLink, Button, Icon, SpaceGlyph } from "../../../shared/ui";
 import { overviewEventDay, useOverviewRange } from "../useOverviewRange";
+import { useUpcomingEvents } from "../useUpcomingEvents";
 
 export function OverviewPage({
   state,
@@ -49,9 +50,10 @@ export function OverviewPage({
     return items;
   };
   const seen = new Set<string>();
-  for (const event of filter === "tasks"
-    ? []
-    : [...filteredEvents, ...range.events]) {
+  const upcomingEvents = useUpcomingEvents(
+    filter === "tasks" ? [] : [...filteredEvents, ...range.events],
+  );
+  for (const event of upcomingEvents) {
     const day = overviewEventDay(event);
     const id = `${event.id}:${event.repeat ? (event.occurrenceDate ?? event.startDate ?? "") : ""}`;
     if (day < 0 || day >= range.days || seen.has(id)) continue;

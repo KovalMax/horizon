@@ -18,6 +18,7 @@ pub struct CreateEventRequest {
     /// Inclusive last occurrence date in the series timezone. `None` means no end date.
     pub recurrence_ends_on: Option<String>,
     /// Private reminders for the caller. Omit to keep existing choices, or send an empty list to clear them.
+    /// For all-day events, only day-based offsets are delivered, at 9 a.m. in the event timezone.
     pub my_reminder_offsets_minutes: Option<Vec<i32>>,
 }
 

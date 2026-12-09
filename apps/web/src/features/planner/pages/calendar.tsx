@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { PlannerAppState, PageHelpers } from "./context";
 import { dateLabel } from "../domain";
 import { Button, Icon, SpaceGlyph } from "../../../shared/ui";
+import { useUpcomingEvents } from "../useUpcomingEvents";
 
 export function CalendarPage({
   state,
@@ -41,13 +42,16 @@ export function CalendarPage({
   const selectedEvents = events.filter(
     (event) => event.space === space.id && event.day === calendarDay,
   );
+  const upcomingEvents = useUpcomingEvents(
+    events.filter(
+      (event) => event.space === space.id && event.day > calendarDay,
+    ),
+  );
   const comingUp = dayOffsets
     .filter((day) => day > calendarDay)
     .map((day) => ({
       day,
-      events: events.filter(
-        (event) => event.space === space.id && event.day === day,
-      ),
+      events: upcomingEvents.filter((event) => event.day === day),
     }))
     .filter(({ events: dayEvents }) => dayEvents.length > 0)
     .slice(0, 4);

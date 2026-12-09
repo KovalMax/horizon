@@ -595,7 +595,7 @@ export function usePlannerApp(accessToken: string) {
             ? recurrenceEndsOnValue || null
             : null,
         myReminderOffsetsMinutes:
-          allDay || eventEditScope === "occurrence"
+          eventEditScope === "occurrence"
             ? undefined
             : form.getAll("eventReminderOffset").filter(Boolean).map(Number),
       };

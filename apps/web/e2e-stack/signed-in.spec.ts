@@ -512,10 +512,65 @@ test("All Spaces shows 60 days and reveals later matching events", async ({
   await expect(more).toHaveCount(0);
 });
 
+test("upcoming events expire at their end time and all-day reminders can be saved", async ({
+  page,
+}) => {
+  await signIn(page, fixtureEmail());
+  const calendar = await createSpace(page, "Event timing");
+  await page.clock.install({ time: new Date("2026-12-09T12:00:00Z") });
+  const editor = page.getByRole("dialog", { name: "New event" });
+
+  await page.getByRole("button", { name: "New event", exact: true }).click();
+  await editor.getByRole("textbox", { name: "Title" }).fill("Timed event");
+  await editor.getByLabel("Date", { exact: true }).fill("2026-12-09");
+  await editor.getByLabel("Event timezone").selectOption("UTC");
+  await editor.getByLabel("Starts", { exact: true }).fill("11:00");
+  await editor.getByLabel("Ends", { exact: true }).fill("12:10");
+  await editor.getByRole("button", { name: "Add event" }).click();
+  await expect(editor).toBeHidden();
+
+  await page.getByRole("button", { name: "New event", exact: true }).click();
+  await editor.getByRole("textbox", { name: "Title" }).fill("All-day event");
+  await editor.getByLabel("Date", { exact: true }).fill("2026-12-09");
+  await editor.getByLabel("Event timezone").selectOption("UTC");
+  await editor.getByRole("switch", { name: "All-day event" }).check();
+  const reminders = editor.getByRole("group", { name: "Remind me" });
+  await reminders
+    .getByRole("combobox", { name: "Reminder 1" })
+    .selectOption("1440");
+  await reminders
+    .getByRole("combobox", { name: "Reminder 2" })
+    .selectOption("2880");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/events"),
+  );
+  await editor.getByRole("button", { name: "Add event" }).click();
+  expect(await (await saved).json()).toMatchObject({
+    all_day: true,
+    my_reminder_offsets_minutes: [1440, 2880],
+  });
+  await expect(editor).toBeHidden();
+
+  await page.getByRole("link", { name: "All Spaces", exact: true }).click();
+  const timeline = page.getByRole("region", { name: "Today & coming up" });
+  const timed = timeline.getByRole("button", { name: "Timed event" });
+  await expect(timed).toBeVisible();
+  await page.clock.fastForward(10 * 60 * 1000);
+  await expect(timed).toHaveCount(0);
+  await expect(
+    timeline.getByRole("button", { name: "All-day event" }),
+  ).toBeVisible();
+  await page.goto(`${calendar}/calendar`);
+  await expect(page.getByRole("button", { name: "Timed event" })).toBeVisible();
+});
+
 test("confirms whether to cancel one occurrence or delete a Calendar series", async ({
   page,
 }) => {
   await signIn(page, fixtureEmail());
+  await page.clock.setFixedTime(new Date("2026-12-09T12:00:00Z"));
   await createSpace(page, "Calendar planning");
   await page.getByRole("button", { name: "New event", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New event" });
@@ -581,6 +636,7 @@ test("confirms whether to cancel one occurrence or delete a Calendar series", as
 
   await page.getByRole("button", { name: "New event", exact: true }).click();
   await editor.getByRole("textbox", { name: "Title" }).fill("One-time meeting");
+  await editor.getByLabel("Event timezone").selectOption("UTC");
   await editor.getByRole("button", { name: "Add event" }).click();
   const meeting = today.getByRole("button", {
     name: "One-time meeting",

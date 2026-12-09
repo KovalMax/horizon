@@ -1,15 +1,41 @@
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::reminder_offsets::PRESETS;
 
 use super::{
+    models::EventOccurrence,
     recurrence,
     repositories::{EventRow, OverrideRow, PostgresEventsRepository},
 };
 
 const EVENT_BATCH_SIZE: i64 = 128;
+const MINUTES_PER_DAY: i32 = 1440;
+
+fn supports_offset(all_day: bool, offset: i32) -> bool {
+    !all_day || offset >= MINUTES_PER_DAY
+}
+
+fn scheduled_at(occurrence: &EventOccurrence, offset: i32) -> Option<DateTime<Utc>> {
+    if !supports_offset(occurrence.all_day, offset) {
+        return None;
+    }
+    if !occurrence.all_day {
+        return occurrence
+            .starts_at
+            .checked_sub_signed(Duration::minutes(i64::from(offset)));
+    }
+    // Use the effective date in the event's zone, including moved occurrences.
+    // Subtract calendar days so a DST change doesn't shift the morning reminder.
+    let zone = occurrence.time_zone.parse::<chrono_tz::Tz>().ok()?;
+    let date = occurrence
+        .starts_at
+        .with_timezone(&zone)
+        .date_naive()
+        .checked_sub_days(Days::new((offset / MINUTES_PER_DAY) as u64))?;
+    recurrence::resolve_local(zone, date.and_hms_opt(9, 0, 0)?)
+}
 
 #[derive(Clone)]
 pub struct CalendarReminderWorker {
@@ -52,7 +78,7 @@ impl CalendarReminderWorker {
               WHERE s.deleted_at IS NULL \
                 AND e.id >= $4 AND ($5 OR e.id > $4) \
                AND EXISTS (SELECT 1 FROM calendar_reminder_preferences p WHERE p.event_id = e.id) \
-               AND ((e.recurrence IS NULL AND NOT e.all_day AND e.starts_at > $1 AND e.starts_at <= $2) \
+               AND ((e.recurrence IS NULL AND e.starts_at > $1 AND e.starts_at <= $2) \
                  OR (e.recurrence IS NOT NULL AND ( \
                      (e.starts_at <= $2 AND (e.recurrence_ends_on IS NULL OR e.recurrence_ends_on >= $3)) \
                      OR EXISTS (SELECT 1 FROM calendar_event_occurrence_overrides o \
@@ -99,14 +125,14 @@ impl CalendarReminderWorker {
         })
         .collect();
         for occurrence in recurrence::expand(events, overrides, start, end, None) {
-            if occurrence.all_day || occurrence.starts_at <= now {
+            if occurrence.starts_at <= now {
                 continue;
             }
             let due_offsets: Vec<_> = PRESETS
                 .into_iter()
                 .filter(|offset| {
-                    let scheduled = occurrence.starts_at - Duration::minutes(i64::from(*offset));
-                    scheduled > earliest && scheduled <= now
+                    scheduled_at(&occurrence, *offset)
+                        .is_some_and(|scheduled| scheduled > earliest && scheduled <= now)
                 })
                 .collect();
             if due_offsets.is_empty() {
@@ -193,7 +219,9 @@ pub(crate) async fn push_reminder_is_current(
         recurrence::expand(vec![series], overrides, date, date, None)
             .into_iter()
             .any(|item| {
-                !item.all_day && item.starts_at == starts_at && item.starts_at > Utc::now()
+                supports_offset(item.all_day, offset)
+                    && item.starts_at == starts_at
+                    && item.starts_at > Utc::now()
             }),
     )
 }

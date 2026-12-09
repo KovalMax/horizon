@@ -553,6 +553,7 @@ async fn calendar_events_persist_with_membership_scoped_read_and_editor_writes()
     all_day_request.time_zone = "Pacific/Auckland".to_owned();
     all_day_request.recurrence = Some("daily".to_owned());
     all_day_request.recurrence_ends_on = Some("2026-03-29".to_owned());
+    all_day_request.my_reminder_offsets_minutes = Some(vec![60, 1440, 2880]);
     let request = actix_test::TestRequest::post()
         .uri(&format!("/spaces/{}/events", space.id))
         .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
@@ -578,6 +579,52 @@ async fn calendar_events_persist_with_membership_scoped_read_and_editor_writes()
         Some("2026-03-28")
     );
     assert_eq!(all_day_dates[0].starts_at, "2026-03-27T11:00:00+00:00");
+
+    let mut single_all_day = all_day_request.clone();
+    single_all_day.starts_at = "2026-03-28T00:00:00+13:00".to_owned();
+    single_all_day.recurrence = None;
+    single_all_day.recurrence_ends_on = None;
+    let request = actix_test::TestRequest::post()
+        .uri(&format!("/spaces/{}/events", space.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(&single_all_day)
+        .to_request();
+    let response = actix_test::call_service(&app, request).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let single_all_day: EventResponse = actix_test::read_body_json(response).await;
+    for (instant, expected) in [
+        ("2026-03-25T19:59:00Z", 0), // Before 9 a.m. in Auckland.
+        ("2026-03-25T20:00:00Z", 2), // Two days before March 28.
+        ("2026-03-26T20:00:00Z", 5), // One day before March 28, two before March 29.
+        ("2026-03-26T20:01:00Z", 5), // Same window, no duplicates.
+        ("2026-03-27T10:00:00Z", 5), // Ignore the old timed-event offset.
+        ("2026-03-27T20:00:00Z", 6), // One day before March 29.
+    ] {
+        reminder_worker
+            .run_once_at(instant.parse().unwrap())
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM calendar_reminder_deliveries \
+             WHERE event_id IN ($1, $2)",
+        )
+        .bind(all_day_series.id)
+        .bind(single_all_day.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, expected);
+    }
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM web_push_outbox WHERE endpoint = $1 AND item_id IN ($2, $3)",
+    )
+    .bind(&endpoint)
+    .bind(all_day_series.id)
+    .bind(single_all_day.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued, 6);
 
     let mut gap_series_request = create_request();
     gap_series_request.title = "DST gap series".to_owned();
@@ -671,6 +718,7 @@ async fn calendar_events_persist_with_membership_scoped_read_and_editor_writes()
     for event_id in [
         weekly_series.id,
         all_day_series.id,
+        single_all_day.id,
         gap_series.id,
         overlap_series.id,
         monthly_series.id,

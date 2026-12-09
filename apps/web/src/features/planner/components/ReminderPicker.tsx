@@ -20,13 +20,21 @@ export function ReminderPicker({
   legend = "Reminders",
   initialOffsets = [],
   disabled = false,
+  daysOnly = false,
 }: {
   name: string;
   legend?: string;
   initialOffsets?: number[];
   disabled?: boolean;
+  daysOnly?: boolean;
 }) {
-  const [offsets, setOffsets] = useState(initialOffsets);
+  const [selectedOffsets, setOffsets] = useState(initialOffsets);
+  const offsets = daysOnly
+    ? selectedOffsets.filter((offset) => offset >= 1440)
+    : selectedOffsets;
+  const options = daysOnly
+    ? presets.filter(([offset]) => offset >= 1440)
+    : presets;
   const rows = offsets.length < 5 ? [...offsets, null] : offsets;
 
   return (
@@ -43,19 +51,19 @@ export function ReminderPicker({
               value={offset ?? ""}
               onChange={(event) => {
                 const value = event.currentTarget.value;
-                setOffsets((current) =>
+                setOffsets(
                   value
                     ? [
-                        ...current.slice(0, index),
+                        ...offsets.slice(0, index),
                         Number(value),
-                        ...current.slice(index + 1),
+                        ...offsets.slice(index + 1),
                       ]
-                    : current.filter((_, i) => i !== index),
+                    : offsets.filter((_, i) => i !== index),
                 );
               }}
             >
               <option value="">None</option>
-              {presets.map(([value, label]) => (
+              {options.map(([value, label]) => (
                 <option
                   key={value}
                   value={value}

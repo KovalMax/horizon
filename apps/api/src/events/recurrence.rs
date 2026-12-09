@@ -279,7 +279,7 @@ fn occurrence(event: &CalendarEvent, date: NaiveDate) -> Option<EventOccurrence>
     })
 }
 
-fn resolve_local(tz: Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
+pub(super) fn resolve_local(tz: Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
     match tz.from_local_datetime(&local) {
         LocalResult::Single(value) => Some(value.with_timezone(&Utc)),
         LocalResult::Ambiguous(first, second) => Some(first.min(second).with_timezone(&Utc)),

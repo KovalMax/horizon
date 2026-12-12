@@ -61,7 +61,7 @@ impl PostgresTodosRepository {
             "SELECT t.id, l.space_id, l.id AS list_id, t.title, l.name AS list_name, \
              t.due_date, t.due_time, t.reminder_offsets_minutes, \
              COALESCE((SELECT offsets_minutes FROM task_reminder_preferences WHERE task_id = t.id AND user_id = $1), t.reminder_offsets_minutes) AS my_reminder_offsets_minutes, \
-             t.done, t.assignee_id, assigned.email_normalized AS assignee_email, \
+             t.done, t.revision, t.assignee_id, assigned.email_normalized AS assignee_email, \
              s.name AS space_name, s.kind AS space_kind \
              FROM tasks t \
              JOIN todo_lists l ON l.id = t.list_id \
@@ -277,10 +277,11 @@ impl PostgresTodosRepository {
         task_id: Uuid,
         user_id: Uuid,
         done: bool,
+        expected_revision: Option<i64>,
     ) -> Result<Task, TodoError> {
         let updated = sqlx::query_scalar::<_, Uuid>(
             "UPDATE tasks t SET done = $3, updated_at = now() \
-             WHERE t.id = $1 AND EXISTS ( \
+             WHERE t.id = $1 AND ($4::bigint IS NULL OR t.revision = $4) AND EXISTS ( \
                SELECT 1 FROM todo_lists l \
                JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
                WHERE l.id = t.list_id AND m.role IN ('owner', 'editor') \
@@ -289,12 +290,107 @@ impl PostgresTodosRepository {
         .bind(task_id)
         .bind(user_id)
         .bind(done)
+        .bind(expected_revision)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| TodoError::Unavailable)?;
         if updated.is_none() {
+            if expected_revision.is_some() {
+                let can_write = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT 1 FROM tasks t \
+                     JOIN todo_lists l ON l.id = t.list_id \
+                     JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
+                     WHERE t.id = $1 AND m.role IN ('owner', 'editor'))",
+                )
+                .bind(task_id)
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|_| TodoError::Unavailable)?;
+                if can_write {
+                    return Err(TodoError::StaleTask);
+                }
+            }
             return Err(self.task_write_error(task_id, user_id).await?);
         }
+        self.find_task(task_id, user_id)
+            .await?
+            .ok_or(TodoError::NotFound)
+    }
+
+    pub(super) async fn update_completion_once(
+        &self,
+        task_id: Uuid,
+        user_id: Uuid,
+        done: bool,
+        expected_revision: i64,
+        operation_id: Uuid,
+    ) -> Result<Task, TodoError> {
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| TodoError::Unavailable)?;
+        // Check current access even for a replay, and serialize Task updates.
+        let current = sqlx::query_as::<_, (i64, String, bool)>(
+            "SELECT t.revision, m.role, t.done FROM tasks t \
+             JOIN todo_lists l ON l.id = t.list_id \
+             JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
+             WHERE t.id = $1 FOR UPDATE OF t FOR SHARE OF m",
+        )
+        .bind(task_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| TodoError::Unavailable)?;
+        let Some((revision, role, server_done)) = current else {
+            return Err(TodoError::NotFound);
+        };
+        if role == "viewer" {
+            return Err(TodoError::Forbidden);
+        }
+        let inserted = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO task_completion_operations \
+             (user_id, operation_id, task_id, expected_revision, done) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (user_id, operation_id) DO NOTHING RETURNING operation_id",
+        )
+        .bind(user_id)
+        .bind(operation_id)
+        .bind(task_id)
+        .bind(expected_revision)
+        .bind(done)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| TodoError::Unavailable)?;
+        if inserted.is_none() {
+            let previous = sqlx::query_as::<_, (Uuid, i64, bool)>(
+                "SELECT task_id, expected_revision, done FROM task_completion_operations \
+                 WHERE user_id = $1 AND operation_id = $2",
+            )
+            .bind(user_id)
+            .bind(operation_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|_| TodoError::Unavailable)?;
+            if previous != (task_id, expected_revision, done) {
+                return Err(TodoError::OperationConflict);
+            }
+        } else {
+            if revision != expected_revision {
+                return Err(TodoError::StaleCompletion { server_done });
+            }
+            sqlx::query("UPDATE tasks SET done = $2, updated_at = now() WHERE id = $1")
+                .bind(task_id)
+                .bind(done)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| TodoError::Unavailable)?;
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|_| TodoError::Unavailable)?;
         self.find_task(task_id, user_id)
             .await?
             .ok_or(TodoError::NotFound)
@@ -435,7 +531,7 @@ impl PostgresTodosRepository {
             "SELECT t.id, l.space_id, l.id AS list_id, t.title, l.name AS list_name, \
              t.due_date, t.due_time, t.reminder_offsets_minutes, \
              COALESCE((SELECT offsets_minutes FROM task_reminder_preferences WHERE task_id = t.id AND user_id = $2), t.reminder_offsets_minutes) AS my_reminder_offsets_minutes, \
-             t.done, t.assignee_id, assigned.email_normalized AS assignee_email, \
+             t.done, t.revision, t.assignee_id, assigned.email_normalized AS assignee_email, \
              s.name AS space_name, s.kind AS space_kind \
              FROM tasks t JOIN todo_lists l ON l.id = t.list_id \
              JOIN spaces s ON s.id = l.space_id \
@@ -580,6 +676,7 @@ struct TaskRow {
     reminder_offsets_minutes: Vec<i32>,
     my_reminder_offsets_minutes: Vec<i32>,
     done: bool,
+    revision: i64,
     assignee_id: Option<Uuid>,
     assignee_email: Option<String>,
     space_name: String,
@@ -599,6 +696,7 @@ impl From<TaskRow> for Task {
             reminder_offsets_minutes: row.reminder_offsets_minutes,
             my_reminder_offsets_minutes: row.my_reminder_offsets_minutes,
             done: row.done,
+            revision: row.revision,
             assignee_id: row.assignee_id,
             assignee_email: row.assignee_email,
             space_name: row.space_name,

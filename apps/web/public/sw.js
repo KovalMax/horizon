@@ -1,4 +1,4 @@
-/* Only the public offline fallback is cached. Never cache app pages or APIs. */
+/* The build injects public app assets. Never cache API or auth responses. */
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 self.addEventListener("push", (event) => {
@@ -32,8 +32,10 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(self.clients.openWindow(path));
 });
 const cachePrefix = "horizon-offline-";
-const cacheName = `${cachePrefix}v1`;
+const cacheVersion = /* HORIZON_CACHE_VERSION */ "dev";
+const cacheName = `${cachePrefix}${cacheVersion}`;
 const offlinePage = "/offline.html";
+const appAssets = /* HORIZON_PRECACHE */ [];
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "HORIZON_ACTIVATE_UPDATE") {
@@ -44,12 +46,12 @@ self.addEventListener("message", (event) => {
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(cacheName).then((cache) =>
-      cache.add(
-        new Request(offlinePage, {
+      cache.addAll(
+        [offlinePage, "/", ...appAssets].map((path) => new Request(path, {
           cache: "reload",
           credentials: "omit",
           redirect: "error",
-        }),
+        })),
       ),
     ),
   );
@@ -71,17 +73,31 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.mode !== "navigate" || request.method !== "GET") return;
+  if (request.method !== "GET") return;
   const url = new URL(request.url);
+  if (url.origin === self.location.origin && !url.search && appAssets.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(cacheName).then(async (cache) =>
+        (await cache.match(url.pathname)) ?? fetch(request),
+      ),
+    );
+    return;
+  }
+  if (request.mode !== "navigate") return;
   if (
     url.origin !== self.location.origin ||
     /^\/(?:api|auth)(?:\/|$)/.test(url.pathname)
   ) return;
 
-  event.respondWith(
-    fetch(request).catch(async () => {
+  event.respondWith((async () => {
+    let response;
+    try {
+      response = await fetch(request);
+      if (![502, 503, 504].includes(response.status)) return response;
+    } catch {
+      // The public shell can still open without a network response.
+    }
       const cache = await caches.open(cacheName);
-      return (await cache.match(offlinePage)) ?? Response.error();
-    }),
-  );
+    return (await cache.match("/")) ?? (await cache.match(offlinePage)) ?? response ?? Response.error();
+  })());
 });

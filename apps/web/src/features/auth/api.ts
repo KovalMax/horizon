@@ -53,6 +53,36 @@ export function hasStoredRefreshToken(): boolean {
   return Boolean(storedRefreshToken());
 }
 
+export function hasCurrentStoredSession(accountId: string): boolean {
+  if (!currentTokens || currentTokens.refreshToken !== storedRefreshToken())
+    return false;
+  // This is a local consistency check against the server-confirmed account,
+  // not JWT verification or a decision about permissions.
+  try {
+    const claims = currentTokens.accessToken.split(".")[1]!;
+    return (
+      JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/"))).sub ===
+      accountId
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A local binding only; the token itself must never be copied into snapshots. */
+export async function storedSessionFingerprint(): Promise<string | null> {
+  const token = storedRefreshToken();
+  if (!token || !globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  if (storedRefreshToken() !== token) return null;
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 function storeRefreshToken(token: string | null): void {
   try {
     if (token) window.localStorage.setItem(refreshTokenStorageKey, token);
@@ -114,6 +144,7 @@ export async function restoreAuthSession(): Promise<AuthTokens | null> {
         accessToken: responseTokens.access_token,
         refreshToken: responseTokens.refresh_token,
       };
+      if (storedRefreshToken() !== refreshToken) return null;
       setAuthTokens(tokens);
       return tokens;
     } catch {
@@ -131,7 +162,8 @@ async function refreshTokensFor(
   const refreshToken = currentTokens.refreshToken;
   const pendingRefresh = withRefreshLock(async () => {
     try {
-      const latestRefreshToken = storedRefreshToken() ?? refreshToken;
+      const latestStoredToken = storedRefreshToken();
+      const latestRefreshToken = latestStoredToken ?? refreshToken;
       const response = await fetch("/api/auth/token/refresh", {
         method: "POST",
         headers: { Authorization: `Bearer ${latestRefreshToken}` },
@@ -151,6 +183,11 @@ async function refreshTokensFor(
         accessToken: responseTokens.access_token,
         refreshToken: responseTokens.refresh_token,
       };
+      if (
+        storedRefreshToken() !== latestStoredToken ||
+        (!latestStoredToken && currentTokens?.refreshToken !== refreshToken)
+      )
+        return null;
       setAuthTokens(updatedTokens);
       return updatedTokens;
     } catch {

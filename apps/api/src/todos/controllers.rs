@@ -76,6 +76,13 @@ fn problem(status: StatusCode, title: &'static str, code: &'static str) -> HttpR
         })
 }
 
+#[derive(serde::Serialize)]
+struct StaleCompletionProblem {
+    #[serde(flatten)]
+    problem: Problem,
+    server_done: bool,
+}
+
 fn todo_error(error: TodoError) -> HttpResponse {
     match error {
         TodoError::Invalid => problem(
@@ -87,6 +94,23 @@ fn todo_error(error: TodoError) -> HttpResponse {
             StatusCode::CONFLICT,
             "A To-do list with that name already exists",
             "todo_list_name_conflict",
+        ),
+        TodoError::StaleTask => problem(StatusCode::CONFLICT, "The Task has changed", "stale_task"),
+        TodoError::StaleCompletion { server_done } => HttpResponse::Conflict()
+            .content_type("application/problem+json")
+            .json(StaleCompletionProblem {
+                problem: Problem {
+                    r#type: "about:blank",
+                    title: "The Task has changed",
+                    status: 409,
+                    code: "stale_task",
+                },
+                server_done,
+            }),
+        TodoError::OperationConflict => problem(
+            StatusCode::CONFLICT,
+            "The operation ID was already used for a different change",
+            "operation_conflict",
         ),
         TodoError::Forbidden => problem(
             StatusCode::FORBIDDEN,
@@ -352,6 +376,7 @@ pub async fn delete_task(
         (status = 200, description = "Task completion state updated", body = super::responses::TaskResponse),
         (status = 401, description = "Access token is invalid or missing", body = Problem),
         (status = 403, description = "Viewer cannot update Tasks", body = Problem),
+        (status = 409, description = "Stale queued completion (includes server_done) or conflicting operation ID", body = Problem),
         (status = 404, description = "Task not found", body = Problem),
         (status = 503, description = "Service unavailable", body = Problem)
     )
@@ -368,8 +393,17 @@ pub async fn update_task_completion(
         Ok(user_id) => user_id,
         Err(error) => return error.into_response(),
     };
+    if body.operation_id.is_some() && body.expected_user_id != Some(user_id) {
+        return todo_error(TodoError::Forbidden);
+    }
     match todos
-        .update_completion(path.into_inner(), user_id, body.done)
+        .update_completion(
+            path.into_inner(),
+            user_id,
+            body.done,
+            body.expected_revision,
+            body.operation_id,
+        )
         .await
     {
         Ok(task) => HttpResponse::Ok().json(task),

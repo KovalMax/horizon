@@ -29,6 +29,8 @@ pub struct TaskResponse {
     pub reminder_offsets_minutes: Vec<i32>,
     pub my_reminder_offsets_minutes: Vec<i32>,
     pub done: bool,
+    /// Server-maintained revision of the Task, for detecting stale changes.
+    pub revision: i64,
     pub assignee_id: Option<Uuid>,
     pub assignee_email: Option<String>,
 }
@@ -75,6 +77,7 @@ impl From<Task> for TaskResponse {
             reminder_offsets_minutes: task.reminder_offsets_minutes,
             my_reminder_offsets_minutes: task.my_reminder_offsets_minutes,
             done: task.done,
+            revision: task.revision,
             assignee_id: task.assignee_id,
             assignee_email: task.assignee_email,
         }

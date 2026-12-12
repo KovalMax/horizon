@@ -44,6 +44,12 @@ pub struct UpdateTaskRequest {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct UpdateTaskCompletionRequest {
     pub done: bool,
+    /// If supplied, update only if the Task still has this revision.
+    pub expected_revision: Option<i64>,
+    /// Stable identifier for a retryable operation; requires expected_revision.
+    pub operation_id: Option<uuid::Uuid>,
+    /// Account that created the retryable operation; required with operation_id.
+    pub expected_user_id: Option<uuid::Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]

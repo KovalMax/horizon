@@ -94,9 +94,19 @@ impl TodosApplication {
         task_id: Uuid,
         user_id: Uuid,
         done: bool,
+        expected_revision: Option<i64>,
+        operation_id: Option<Uuid>,
     ) -> Result<TaskResponse, TodoError> {
+        if let Some(operation_id) = operation_id {
+            let expected_revision = expected_revision.ok_or(TodoError::Invalid)?;
+            return self
+                .repository
+                .update_completion_once(task_id, user_id, done, expected_revision, operation_id)
+                .await
+                .map(Into::into);
+        }
         self.repository
-            .update_completion(task_id, user_id, done)
+            .update_completion(task_id, user_id, done, expected_revision)
             .await
             .map(Into::into)
     }

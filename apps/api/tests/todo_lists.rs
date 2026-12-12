@@ -354,15 +354,81 @@ async fn tasks_persist_in_lists_with_membership_scoped_reads_and_editor_writes()
     .execute(&pool)
     .await
     .expect("test should be able to switch the member to Editor");
+    let completion_operation = Uuid::new_v4();
     let request = actix_test::TestRequest::put()
         .uri(&format!("/tasks/{}/completion", task.id))
         .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
-        .set_json(UpdateTaskCompletionRequest { done: true })
+        .set_json(UpdateTaskCompletionRequest {
+            done: true,
+            expected_revision: Some(task.revision),
+            operation_id: Some(completion_operation),
+            expected_user_id: Some(Uuid::new_v4()),
+        })
+        .to_request();
+    assert_eq!(
+        actix_test::call_service(&app, request).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: true,
+            expected_revision: Some(task.revision),
+            operation_id: Some(completion_operation),
+            expected_user_id: Some(session.account.id),
+        })
         .to_request();
     let response = actix_test::call_service(&app, request).await;
     assert_eq!(response.status(), StatusCode::OK);
     let completed: todos::TaskResponse = actix_test::read_body_json(response).await;
     assert!(completed.done);
+    assert!(completed.revision > task.revision);
+
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: true,
+            expected_revision: Some(task.revision),
+            operation_id: Some(completion_operation),
+            expected_user_id: Some(session.account.id),
+        })
+        .to_request();
+    let response = actix_test::call_service(&app, request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let replayed: TaskResponse = actix_test::read_body_json(response).await;
+    assert_eq!(replayed.revision, completed.revision);
+
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: false,
+            expected_revision: Some(task.revision),
+            operation_id: Some(completion_operation),
+            expected_user_id: Some(session.account.id),
+        })
+        .to_request();
+    assert_eq!(
+        actix_test::call_service(&app, request).await.status(),
+        StatusCode::CONFLICT
+    );
+
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: false,
+            expected_revision: Some(task.revision),
+            operation_id: None,
+            expected_user_id: None,
+        })
+        .to_request();
+    assert_eq!(
+        actix_test::call_service(&app, request).await.status(),
+        StatusCode::CONFLICT
+    );
 
     let request = actix_test::TestRequest::put()
         .uri(&format!("/tasks/{}", task.id))
@@ -379,8 +445,24 @@ async fn tasks_persist_in_lists_with_membership_scoped_reads_and_editor_writes()
     let response = actix_test::call_service(&app, request).await;
     assert_eq!(response.status(), StatusCode::OK);
     let updated: todos::TaskResponse = actix_test::read_body_json(response).await;
+    assert!(updated.revision > completed.revision);
     assert_eq!(updated.title, "Buy groceries and fruit");
     assert_eq!(updated.list_name, "Errands");
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: false,
+            expected_revision: Some(completed.revision),
+            operation_id: Some(Uuid::new_v4()),
+            expected_user_id: Some(session.account.id),
+        })
+        .to_request();
+    let response = actix_test::call_service(&app, request).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let problem: serde_json::Value = actix_test::read_body_json(response).await;
+    assert_eq!(problem["code"], "stale_task");
+    assert_eq!(problem["server_done"], true);
     assert_eq!(updated.due_date.as_deref(), Some("2026-12-14"));
     assert_eq!(updated.due_time.as_deref(), Some("11:30"));
     assert_eq!(updated.assignee_id, Some(assigned_user_id));
@@ -454,7 +536,27 @@ async fn tasks_persist_in_lists_with_membership_scoped_reads_and_editor_writes()
     let request = actix_test::TestRequest::put()
         .uri(&format!("/tasks/{}/completion", task.id))
         .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
-        .set_json(UpdateTaskCompletionRequest { done: false })
+        .set_json(UpdateTaskCompletionRequest {
+            done: true,
+            expected_revision: Some(task.revision),
+            operation_id: Some(completion_operation),
+            expected_user_id: Some(session.account.id),
+        })
+        .to_request();
+    assert_eq!(
+        actix_test::call_service(&app, request).await.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let request = actix_test::TestRequest::put()
+        .uri(&format!("/tasks/{}/completion", task.id))
+        .insert_header((AUTHORIZATION, format!("Bearer {access_token}")))
+        .set_json(UpdateTaskCompletionRequest {
+            done: false,
+            expected_revision: None,
+            operation_id: None,
+            expected_user_id: None,
+        })
         .to_request();
     assert_eq!(
         actix_test::call_service(&app, request).await.status(),

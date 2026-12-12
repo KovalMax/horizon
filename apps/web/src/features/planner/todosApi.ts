@@ -22,6 +22,7 @@ type ApiTask = {
   reminder_offsets_minutes: number[];
   my_reminder_offsets_minutes: number[];
   done: boolean;
+  revision?: number;
   assignee_id: string | null;
   assignee_email: string | null;
 };
@@ -34,7 +35,10 @@ type ApiTaskBoard = {
 };
 
 export class TodosApiError extends Error {
-  constructor(public readonly status: number) {
+  constructor(
+    public readonly status: number,
+    public readonly serverDone?: boolean,
+  ) {
     super("To-dos could not be loaded or saved.");
   }
 }
@@ -68,13 +72,25 @@ function toTask(task: ApiTask): TaskItem {
     myReminderOffsetsMinutes: task.my_reminder_offsets_minutes ??
       task.reminder_offsets_minutes ?? [1440, 60],
     done: task.done,
+    revision: task.revision,
     assigneeId: task.assignee_id ?? undefined,
     assigneeEmail: task.assignee_email ?? undefined,
   };
 }
 
 async function readJson<T>(response: Response): Promise<T> {
-  if (!response.ok) throw new TodosApiError(response.status);
+  if (!response.ok) {
+    if (response.status === 409) {
+      const problem = await response.json().catch(() => null);
+      if (
+        problem?.code === "stale_task" &&
+        typeof problem.server_done === "boolean"
+      ) {
+        throw new TodosApiError(response.status, problem.server_done);
+      }
+    }
+    throw new TodosApiError(response.status);
+  }
   return (await response.json()) as T;
 }
 
@@ -183,12 +199,20 @@ export async function updateTodoCompletion(
   accessToken: string,
   taskId: string,
   done: boolean,
+  replay?: { operationId: string; expectedRevision: number; accountId: string },
 ): Promise<TaskItem> {
   const task = await readJson<ApiTask>(
     await authenticatedFetch(`/api/tasks/${taskId}/completion`, {
       method: "PUT",
       headers: headers(accessToken),
-      body: JSON.stringify({ done }),
+      body: JSON.stringify({
+        done,
+        ...(replay && {
+          operation_id: replay.operationId,
+          expected_revision: replay.expectedRevision,
+          expected_user_id: replay.accountId,
+        }),
+      }),
     }),
   );
   return toTask(task);

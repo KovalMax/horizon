@@ -22,6 +22,7 @@ pub(super) struct Task {
     pub reminder_offsets_minutes: Vec<i32>,
     pub my_reminder_offsets_minutes: Vec<i32>,
     pub done: bool,
+    pub revision: i64,
     pub assignee_id: Option<Uuid>,
     pub assignee_email: Option<String>,
     pub space_name: String,
@@ -42,6 +43,9 @@ pub(super) struct TaskDraft {
 pub enum TodoError {
     Invalid,
     Conflict,
+    StaleTask,
+    StaleCompletion { server_done: bool },
+    OperationConflict,
     Forbidden,
     NotFound,
     Unavailable,

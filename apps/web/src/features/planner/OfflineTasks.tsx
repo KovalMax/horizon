@@ -9,7 +9,7 @@ import {
 import {
   enqueueTaskCompletion,
   listTaskCompletions,
-  readTaskSnapshot,
+  readTaskSnapshots,
   removeTaskCompletion,
   type OfflineTaskSnapshot,
   type StoredTaskCompletion,
@@ -33,7 +33,8 @@ export function OfflineTasks({
   onSynchronized: () => void;
   onCheckConnection: () => void;
 }) {
-  const [snapshot, setSnapshot] = useState<OfflineTaskSnapshot>();
+  const [snapshots, setSnapshots] = useState<OfflineTaskSnapshot[]>([]);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [pending, setPending] = useState<StoredTaskCompletion[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -45,16 +46,19 @@ export function OfflineTasks({
   async function load() {
     try {
       const [saved, commands] = await Promise.all([
-        readTaskSnapshot(account.id),
+        readTaskSnapshots(account.id),
         listTaskCompletions(account.id),
       ]);
       const current = await isOfflineAccountCurrent(account.id);
       if (!active.current) return;
-      setSnapshot(current ? saved : undefined);
+      setSnapshots(current ? saved : []);
       setPending(current ? commands : []);
+      setStorageUnavailable(false);
     } catch {
-      if (active.current)
+      if (active.current) {
+        setStorageUnavailable(true);
         setMessage("Offline data is unavailable on this device.");
+      }
     } finally {
       if (active.current) setLoading(false);
     }
@@ -109,8 +113,13 @@ export function OfflineTasks({
   }, [online, auth.account?.id, auth.offlineAccount?.id]);
 
   async function queue(taskId: string) {
-    const task = snapshot?.tasks.find((item) => item.id === taskId);
-    const space = snapshot?.spaces.find((item) => item.id === task?.space);
+    const task = snapshots
+      .flatMap((item) => item.tasks)
+      .find((item) => item.id === taskId);
+    const spaceSnapshot = snapshots.find(
+      (item) => item.spaceId === task?.space,
+    );
+    const space = spaceSnapshot?.space;
     if (
       !task ||
       !space ||
@@ -131,11 +140,14 @@ export function OfflineTasks({
         if (!active.current || !(await isOfflineAccountCurrent(account.id)))
           return false;
         const [saved, commands] = await Promise.all([
-          readTaskSnapshot(account.id),
+          readTaskSnapshots(account.id),
           listTaskCompletions(account.id),
         ]);
+        const latestSpaceSnapshot = saved.find(
+          (item) => item.spaceId === task.space,
+        );
         if (
-          saved?.savedAt !== snapshot?.savedAt ||
+          latestSpaceSnapshot?.savedAt !== spaceSnapshot?.savedAt ||
           commands.some((item) => item.taskId === taskId)
         )
           return false;
@@ -219,6 +231,10 @@ export function OfflineTasks({
     );
   }
 
+  const orderedSnapshots = [...snapshots].sort(
+    (left, right) => left.spaceOrder - right.spaceOrder,
+  );
+
   return (
     <main className="main-content">
       <h1>Offline To-dos</h1>
@@ -228,65 +244,76 @@ export function OfflineTasks({
           : "Horizon can’t connect right now. Only Task completion can be changed here."}{" "}
         Cached Space access may be out of date.
       </p>
-      {snapshot && (
-        <p>Last downloaded: {new Date(snapshot.savedAt).toLocaleString()}</p>
-      )}
-      {(snapshot?.tasksNextOffset !== null ||
-        snapshot?.listsNextOffset !== null) &&
-        snapshot && (
-          <p>
-            Only the downloaded page is available; additional To-dos may be
-            missing.
-          </p>
-        )}
+      <p>
+        Downloaded To-dos are kept on this device until you sign out or clear
+        this browser’s storage. Someone with access to this browser profile may
+        be able to view them. Cached Space access can be out of date.
+      </p>
+      {orderedSnapshots.map((saved) => (
+        <p key={saved.spaceId}>
+          {saved.space.name} · Last downloaded:{" "}
+          {new Date(saved.savedAt).toLocaleString()}
+          {(saved.tasksNextOffset !== null || saved.listsNextOffset !== null) &&
+            " · Only the downloaded page is available; more To-dos may be missing."}
+        </p>
+      ))}
       {message && <p role="alert">{message}</p>}
       {auth.error && <p role="alert">{auth.error}</p>}
       {loading && <p>Loading saved To-dos…</p>}
-      {!loading && !snapshot && (
-        <p>No To-dos were downloaded for offline use on this device.</p>
+      {!loading && !storageUnavailable && snapshots.length === 0 && (
+        <p>
+          No To-dos are saved for offline use on this device. Reconnect and open
+          the planner to download them before going offline.
+        </p>
       )}
-      {snapshot?.spaces.map((space) => (
-        <section key={space.id}>
-          <h2>{space.name}</h2>
-          {snapshot.tasks
-            .filter((task) => task.space === space.id)
-            .map((task) => {
-              const command = pending.find((item) => item.taskId === task.id);
-              const done = command?.done ?? task.done;
-              return (
-                <div className="task-row" key={task.id}>
-                  <button
-                    className={`check-circle ${done ? "checked" : ""}`}
-                    aria-label={
-                      done
-                        ? `Mark ${task.title} open`
-                        : `Complete ${task.title}`
-                    }
-                    disabled={
-                      online ||
-                      busy ||
-                      !!command ||
-                      space.role === "Viewer" ||
-                      task.revision === undefined
-                    }
-                    onClick={() => void queue(task.id)}
-                  >
-                    {done ? <Icon name="check" size={15} /> : null}
-                  </button>
-                  <span>
-                    {task.title} · {task.list}
-                  </span>
-                  {command && <span>Saved on this device, pending sync</span>}
-                  {command && reviewPendingChange(command)}
-                </div>
-              );
-            })}
+      {!loading && storageUnavailable && (
+        <p>
+          Browser storage could not be read; it may be unavailable, full, or
+          cleared. Reconnect and open the planner to download To-dos again.
+          Check this browser’s storage settings and available device space. If
+          the problem continues, try another browser or device.
+        </p>
+      )}
+      {orderedSnapshots.map((saved) => (
+        <section key={saved.spaceId}>
+          <h2>{saved.space.name}</h2>
+          {saved.tasks.map((task) => {
+            const command = pending.find((item) => item.taskId === task.id);
+            const done = command?.done ?? task.done;
+            return (
+              <div className="task-row" key={task.id}>
+                <button
+                  className={`check-circle ${done ? "checked" : ""}`}
+                  aria-label={
+                    done ? `Mark ${task.title} open` : `Complete ${task.title}`
+                  }
+                  disabled={
+                    online ||
+                    busy ||
+                    !!command ||
+                    saved.space.role === "Viewer" ||
+                    task.revision === undefined
+                  }
+                  onClick={() => void queue(task.id)}
+                >
+                  {done ? <Icon name="check" size={15} /> : null}
+                </button>
+                <span>
+                  {task.title} · {task.list}
+                </span>
+                {command && <span>Saved on this device, pending sync</span>}
+                {command && reviewPendingChange(command)}
+              </div>
+            );
+          })}
         </section>
       ))}
       {pending
         .filter(
           (command) =>
-            !snapshot?.tasks.some((task) => task.id === command.taskId),
+            !snapshots.some((saved) =>
+              saved.tasks.some((task) => task.id === command.taskId),
+            ),
         )
         .map((command) => (
           <section key={command.sequence}>

@@ -6,6 +6,8 @@ use crate::pagination::PageWindow;
 
 use super::models::{Task, TaskDraft, TaskList, TodoError};
 
+const TASK_WRITE_ROLES: [&str; 2] = ["owner", "editor"];
+
 #[derive(Clone)]
 pub(super) struct PostgresTodosRepository {
     pool: PgPool,
@@ -284,13 +286,14 @@ impl PostgresTodosRepository {
              WHERE t.id = $1 AND ($4::bigint IS NULL OR t.revision = $4) AND EXISTS ( \
                SELECT 1 FROM todo_lists l \
                JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
-               WHERE l.id = t.list_id AND m.role IN ('owner', 'editor') \
+               WHERE l.id = t.list_id AND m.role = ANY($5) \
              ) RETURNING t.id",
         )
         .bind(task_id)
         .bind(user_id)
         .bind(done)
         .bind(expected_revision)
+        .bind(&TASK_WRITE_ROLES[..])
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| TodoError::Unavailable)?;
@@ -300,10 +303,11 @@ impl PostgresTodosRepository {
                     "SELECT EXISTS (SELECT 1 FROM tasks t \
                      JOIN todo_lists l ON l.id = t.list_id \
                      JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
-                     WHERE t.id = $1 AND m.role IN ('owner', 'editor'))",
+                     WHERE t.id = $1 AND m.role = ANY($3))",
                 )
                 .bind(task_id)
                 .bind(user_id)
+                .bind(&TASK_WRITE_ROLES[..])
                 .fetch_one(&self.pool)
                 .await
                 .map_err(|_| TodoError::Unavailable)?;
@@ -332,23 +336,22 @@ impl PostgresTodosRepository {
             .await
             .map_err(|_| TodoError::Unavailable)?;
         // Check current access even for a replay, and serialize Task updates.
-        let current = sqlx::query_as::<_, (i64, String, bool)>(
-            "SELECT t.revision, m.role, t.done FROM tasks t \
+        let current = sqlx::query_as::<_, (i64, bool)>(
+            "SELECT t.revision, t.done FROM tasks t \
              JOIN todo_lists l ON l.id = t.list_id \
              JOIN space_memberships m ON m.space_id = l.space_id AND m.user_id = $2 \
-             WHERE t.id = $1 FOR UPDATE OF t FOR SHARE OF m",
+             WHERE t.id = $1 AND m.role = ANY($3) \
+             FOR UPDATE OF t FOR SHARE OF m",
         )
         .bind(task_id)
         .bind(user_id)
+        .bind(&TASK_WRITE_ROLES[..])
         .fetch_optional(&mut *transaction)
         .await
         .map_err(|_| TodoError::Unavailable)?;
-        let Some((revision, role, server_done)) = current else {
-            return Err(TodoError::NotFound);
+        let Some((revision, server_done)) = current else {
+            return Err(self.task_write_error(task_id, user_id).await?);
         };
-        if role == "viewer" {
-            return Err(TodoError::Forbidden);
-        }
         let inserted = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO task_completion_operations \
              (user_id, operation_id, task_id, expected_revision, done) \

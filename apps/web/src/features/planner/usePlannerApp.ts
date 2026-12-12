@@ -47,7 +47,7 @@ import {
 } from "./usePlannerCollections";
 import { useNotifications } from "./useNotifications";
 import { useSpaceMembership } from "./useSpaceMembership";
-import { listTaskCompletions, saveTaskSnapshot } from "./offlineTaskStore";
+import { listTaskCompletions, saveTaskSnapshots } from "./offlineTaskStore";
 import {
   rememberOfflineAccount,
   withOfflineAccountLock,
@@ -334,7 +334,7 @@ export function usePlannerApp(
             !hasCurrentStoredSession(account.id)
           )
             return;
-          await saveTaskSnapshot({
+          await saveTaskSnapshots({
             accountId: account.id,
             savedAt: new Date().toISOString(),
             spaces: serverSpaces,

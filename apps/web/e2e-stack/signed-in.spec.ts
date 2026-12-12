@@ -414,6 +414,11 @@ test("the installable app launches cached To-dos offline", async ({ page }) => {
     await expect(
       page.getByRole("heading", { name: "Offline To-dos" }),
     ).toBeVisible();
+    await expect(
+      page.getByText(
+        /Downloaded To-dos are kept on this device until you sign out or clear this browser’s storage/,
+      ),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Settings" })).toHaveCount(
       0,
     );
@@ -478,15 +483,19 @@ test("queues a Task completion offline and syncs it after reconnecting", async (
         open.onsuccess = () => {
           const db = open.result;
           const request = db
-            .transaction("snapshots")
-            .objectStore("snapshots")
-            .get(account);
+            .transaction("spaceSnapshots")
+            .objectStore("spaceSnapshots")
+            .index("accountId")
+            .getAll(account);
           request.onsuccess = () => {
             resolve(
               Boolean(
-                request.result?.tasks.some(
-                  (task: { title: string; done: boolean }) =>
-                    task.title === "Offline Task" && task.done === done,
+                request.result?.some(
+                  (snapshot: { tasks: { title: string; done: boolean }[] }) =>
+                    snapshot.tasks.some(
+                      (task) =>
+                        task.title === "Offline Task" && task.done === done,
+                    ),
                 ),
               ),
             );

@@ -344,9 +344,7 @@ test("signs in with the emailed code without opening the magic link", async ({
   expect(replayStatus).toBe(401);
 });
 
-test("the installable app serves only a public fallback offline", async ({
-  page,
-}) => {
+test("the installable app launches cached To-dos offline", async ({ page }) => {
   await signIn(page, fixtureEmail());
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
     "href",
@@ -400,13 +398,26 @@ test("the installable app serves only a public fallback offline", async ({
     );
     return requests.flat().map((request) => new URL(request.url).pathname);
   });
-  expect(cachedPaths).toEqual(["/offline.html"]);
+  expect(cachedPaths).toContain("/offline.html");
+  expect(cachedPaths).toContain("/");
+  expect(cachedPaths.some((path) => path.startsWith("/assets/"))).toBe(true);
+  expect(cachedPaths.some((path) => /^\/(?:api|auth)(?:\/|$)/.test(path))).toBe(
+    false,
+  );
 
+  await page.waitForFunction(() =>
+    Boolean(localStorage.getItem("horizon-offline-account")),
+  );
   await page.context().setOffline(true);
   try {
     await page.goto("/settings");
     await expect(
-      page.getByRole("heading", { name: "You’re offline" }),
+      page.getByRole("heading", { name: "Offline To-dos" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        /Downloaded To-dos are kept on this device until you sign out or clear this browser’s storage/,
+      ),
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Settings" })).toHaveCount(
       0,
@@ -423,11 +434,14 @@ test("the installable app serves only a public fallback offline", async ({
   } finally {
     await page.context().setOffline(false);
   }
-  await page.getByRole("link", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "Your plans" })).toBeVisible({
+  await expect(
+    page.getByRole("heading", { name: "Settings", exact: true }),
+  ).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(
+    page.getByRole("complementary").getByRole("button", { name: "Sign out" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   const update = page.getByRole("button", { name: "Update app" });
   await Promise.all([
@@ -441,6 +455,123 @@ test("the installable app serves only a public fallback offline", async ({
     page.getByRole("region", { name: "Account" }).getByRole("button", {
       name: "Sign out",
     }),
+  ).toBeVisible();
+});
+
+test("queues a Task completion offline and syncs it after reconnecting", async ({
+  page,
+}) => {
+  await signIn(page, fixtureEmail());
+  await createSpace(page, "Offline plans");
+  await page.getByRole("link", { name: "To-dos", exact: true }).click();
+  await createList(page, "Offline list");
+  await page.getByRole("button", { name: "New Task", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await dialog.getByRole("textbox", { name: "Title" }).fill("Offline Task");
+  await dialog.getByRole("button", { name: "Add Task", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Complete Offline Task" }),
+  ).toBeVisible();
+  const waitForDownloadedTask = (done: boolean) =>
+    page.waitForFunction(async (done) => {
+      const binding = localStorage.getItem("horizon-offline-account");
+      if (!binding) return false;
+      const account = JSON.parse(binding).account.id;
+      return new Promise<boolean>((resolve) => {
+        const open = indexedDB.open("horizon-offline-tasks");
+        open.onerror = () => resolve(false);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db
+            .transaction("spaceSnapshots")
+            .objectStore("spaceSnapshots")
+            .index("accountId")
+            .getAll(account);
+          request.onsuccess = () => {
+            resolve(
+              Boolean(
+                request.result?.some(
+                  (snapshot: { tasks: { title: string; done: boolean }[] }) =>
+                    snapshot.tasks.some(
+                      (task) =>
+                        task.title === "Offline Task" && task.done === done,
+                    ),
+                ),
+              ),
+            );
+            db.close();
+          };
+          request.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+        };
+      });
+    }, done);
+  await waitForDownloadedTask(false);
+  const readiness = "**/api/health/ready";
+  await page.route(readiness, (route) => route.fulfill({ status: 503 }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    page.getByRole("heading", { name: "Offline To-dos" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await page.context().setOffline(true);
+  try {
+    await expect(
+      page.getByRole("heading", { name: "Offline To-dos" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Complete Offline Task" }).click();
+    await expect(
+      page.getByText("Saved on this device, pending sync"),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(
+      page.getByText(
+        "Sync or discard pending Task changes before signing out.",
+      ),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Offline To-dos" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Saved on this device, pending sync"),
+    ).toBeVisible();
+  } finally {
+    await page.unroute(readiness);
+    await page.context().setOffline(false);
+  }
+  await expect(
+    page.getByText("Saved on this device, pending sync"),
+  ).toHaveCount(0, { timeout: 20_000 });
+  await expect(
+    page.getByRole("heading", { name: "Offline list · 0 open" }),
+  ).toBeVisible();
+  await waitForDownloadedTask(true);
+  await page.context().setOffline(true);
+  try {
+    await page.getByRole("button", { name: "Mark Offline Task open" }).click();
+    await expect(
+      page.getByText("Saved on this device, pending sync"),
+    ).toBeVisible();
+    await page.route("**/api/tasks/*/completion", (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: "stale_task", server_done: true },
+      }),
+    );
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(
+    page.getByText("On the server: Completed. Your pending change: Open."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Review pending change" }).click();
+  await page.getByRole("button", { name: "Discard change" }).click();
+  await page.getByRole("button", { name: "Return to planner" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Offline list · 0 open" }),
   ).toBeVisible();
 });
 

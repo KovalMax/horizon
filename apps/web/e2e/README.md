@@ -33,12 +33,22 @@ For a manual review, start the development stack with `make up`, then open
 development inbox is `http://localhost:8025`.
 
 The service worker registers only in production builds. The signed-in stack
-checks the manifest and verifies that an offline launch shows a public
-fallback, without caching Settings, API data, or sign-in callbacks.
+checks the manifest, caches the public app shell and assets, and verifies
+offline launch without caching API responses or sign-in callbacks.
 To check iPhone installation on a deployed HTTPS build, open Horizon in
 Safari, choose **Share → Add to Home Screen**, and launch it from the Home
-Screen. Installability and the offline message do not imply push delivery
-or offline access to saved plans.
+Screen. Installability does not imply push delivery.
+
+Offline access requires a prior online sign-in and a downloaded To-dos page.
+The offline view contains only the downloaded page of Tasks and Spaces;
+Calendar events and Saved places are not available offline. Task completion
+is the only offline edit. Pending changes sync while the app is open after
+connectivity and the session are restored. An API outage can open the cached
+view even when the device is online. For stale completions, review the server
+and pending states before discarding; changes are never applied over a newer
+Task automatically. Browsers without Web Locks cannot queue or replay changes.
+Sign-out is blocked while changes are pending. Cached plans are private data
+stored on the device and Space access may be stale until reconnection.
 
 If the sign-in link opens Safari instead of the installed app, request a
 sign-in email from the Home Screen app, then enter the eight-digit code from

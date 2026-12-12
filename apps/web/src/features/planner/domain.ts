@@ -45,6 +45,7 @@ export type TaskItem = {
   reminderOffsetsMinutes?: number[];
   myReminderOffsetsMinutes?: number[];
   done?: boolean;
+  revision?: number;
   list: string;
   listId?: string;
   spaceName?: string;

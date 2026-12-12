@@ -5,6 +5,8 @@ import type { AuthState } from "./features/auth/useAuth";
 import { PlannerShell } from "./features/planner/PlannerShell";
 import { usePlannerApp } from "./features/planner/usePlannerApp";
 import { authDebug } from "./features/auth/authDebug";
+import type { ServiceReadiness } from "./shared/api/health";
+import { OfflineAwarePlanner } from "./features/planner/OfflineAwarePlanner";
 import {
   listMySpaceJoinRequests,
   requestSpaceJoin,
@@ -79,8 +81,18 @@ function UnauthenticatedApp({ authState }: { authState: AuthState }) {
   );
 }
 
-function AuthenticatedPlanner({ authState }: { authState: AuthState }) {
-  const appState = usePlannerApp(authState.tokens!.accessToken);
+function AuthenticatedPlanner({
+  authState,
+  readiness,
+}: {
+  authState: AuthState;
+  readiness: ServiceReadiness | "checking";
+}) {
+  const appState = usePlannerApp(
+    authState.tokens!.accessToken,
+    authState.account,
+    readiness,
+  );
   return <PlannerShell appState={appState} authState={authState} />;
 }
 
@@ -118,13 +130,17 @@ export function App() {
   const isJoinRequestRoute =
     pathname === "/welcome" &&
     Boolean(new URLSearchParams(search ?? "").get("join"));
-  return authState.tokens ? (
-    isJoinRequestRoute ? (
-      <AuthenticatedJoinRequest authState={authState} />
-    ) : (
-      <AuthenticatedPlanner authState={authState} />
-    )
-  ) : (
-    <UnauthenticatedApp authState={authState} />
+  if (authState.tokens && isJoinRequestRoute)
+    return <AuthenticatedJoinRequest authState={authState} />;
+  if (!authState.tokens && !authState.offlineAccount)
+    return <UnauthenticatedApp authState={authState} />;
+  return (
+    <OfflineAwarePlanner
+      authState={authState}
+      renderAuthenticated={(readiness) => (
+        <AuthenticatedPlanner authState={authState} readiness={readiness} />
+      )}
+      renderUnauthenticated={() => <UnauthenticatedApp authState={authState} />}
+    />
   );
 }

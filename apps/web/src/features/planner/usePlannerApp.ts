@@ -5,7 +5,7 @@ import {
   type PlaceItem,
   type TaskItem,
 } from "./domain";
-import { checkServiceReadiness } from "../../shared/api/health";
+import type { ServiceReadiness } from "../../shared/api/health";
 import {
   createSharedSpace,
   listDeletedSpaces,
@@ -47,6 +47,12 @@ import {
 } from "./usePlannerCollections";
 import { useNotifications } from "./useNotifications";
 import { useSpaceMembership } from "./useSpaceMembership";
+import { listTaskCompletions, saveTaskSnapshots } from "./offlineTaskStore";
+import {
+  rememberOfflineAccount,
+  withOfflineAccountLock,
+} from "../auth/offlineSession";
+import { hasCurrentStoredSession, type AuthAccount } from "../auth/api";
 
 type ModalKind = "event" | "task" | "place" | "space" | "list" | "";
 
@@ -122,11 +128,12 @@ function localDateTimeToRfc3339(
   return new Date(instant).toISOString();
 }
 
-export function usePlannerApp(accessToken: string) {
-  const [ready, setReady] = useState<"checking" | "available" | "unavailable">(
-    "checking",
-  );
-  const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
+export function usePlannerApp(
+  accessToken: string,
+  account?: AuthAccount | null,
+  ready: ServiceReadiness | "checking" = "checking",
+) {
+  const isOffline = ready === "unavailable";
   const [path, setPath] = useState(window.location.pathname);
   const [serverSpaces, setServerSpaces] = useState<Space[]>([]);
   const [spacesStatus, setSpacesStatus] = useState<
@@ -315,27 +322,47 @@ export function usePlannerApp(accessToken: string) {
   } = useTaskCollection(accessToken, showTasks);
 
   useEffect(() => {
-    const controller = new AbortController();
-    checkServiceReadiness(controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setReady(result);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setReady("unavailable");
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const onOffline = () => setIsOffline(true);
-    const onOnline = () => setIsOffline(false);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
+    if (!account || tasksStatus !== "ready" || spacesStatus !== "ready") return;
+    let active = true;
+    void (async () => {
+      try {
+        await withOfflineAccountLock(account.id, async () => {
+          if (!active || !hasCurrentStoredSession(account.id)) return;
+          if (
+            (await listTaskCompletions(account.id)).length ||
+            !active ||
+            !hasCurrentStoredSession(account.id)
+          )
+            return;
+          await saveTaskSnapshots({
+            accountId: account.id,
+            savedAt: new Date().toISOString(),
+            spaces: serverSpaces,
+            tasks,
+            lists: Object.values(serverTaskLists).flat(),
+            tasksNextOffset,
+            listsNextOffset,
+          });
+          if (active) await rememberOfflineAccount(account);
+        });
+      } catch {
+        // Keep online planning usable if device storage is unavailable.
+      }
+    })();
     return () => {
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
+      active = false;
     };
-  }, []);
+  }, [
+    account?.id,
+    accessToken,
+    tasksStatus,
+    spacesStatus,
+    tasks,
+    serverSpaces,
+    serverTaskLists,
+    tasksNextOffset,
+    listsNextOffset,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();

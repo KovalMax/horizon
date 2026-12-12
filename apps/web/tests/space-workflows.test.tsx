@@ -238,10 +238,14 @@ test("signed-in Owners can edit/delete Tasks and confirm cascading List deletion
   let currentTask = task;
   let currentList = list;
   let deletedTask = false;
+  let networkAvailable = true;
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === "/api/health/ready") return new Response("", { status: 200 });
+      if (url === "/api/health/ready") {
+        if (!networkAvailable) throw new Error("offline");
+        return new Response("", { status: 200 });
+      }
       if (url === "/api/auth/magic-links/redeem")
         return Response.json({
           account: { id: "user-1", email: "maya@example.com" },
@@ -301,17 +305,23 @@ test("signed-in Owners can edit/delete Tasks and confirm cascading List deletion
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
 
+  await screen.findByRole("navigation", {
+    name: "Spaces",
+  });
+  const online = vi.spyOn(navigator, "onLine", "get");
+  online.mockReturnValue(false);
+  networkAvailable = false;
+  fireEvent(window, new Event("offline"));
+  expect(
+    await screen.findByRole("heading", { name: "Offline To-dos" }),
+  ).toBeTruthy();
+  networkAvailable = true;
+  online.mockReturnValue(true);
+  fireEvent(window, new Event("online"));
   const spacesNavigation = await screen.findByRole("navigation", {
     name: "Spaces",
   });
-  fireEvent(window, new Event("offline"));
-  expect(
-    await screen.findByText(/Changes can’t be saved or queued/),
-  ).toBeTruthy();
-  fireEvent(window, new Event("online"));
-  await waitFor(() =>
-    expect(screen.queryByText(/Changes can’t be saved or queued/)).toBeNull(),
-  );
+  online.mockRestore();
 
   fireEvent.click(
     await within(spacesNavigation).findByRole("button", {

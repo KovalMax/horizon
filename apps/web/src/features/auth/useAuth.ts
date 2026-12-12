@@ -15,6 +15,15 @@ import {
   type AuthAccount,
   type AuthTokens,
 } from "./api";
+import {
+  forgetOfflineAccount,
+  hasOfflineAccount,
+  readOfflineAccount,
+  rememberOfflineAccount,
+  setVerifiedOfflineAccount,
+  withOfflineAccountLock,
+} from "./offlineSession";
+import { clearSnapshotIfNoPending } from "../planner/offlineTaskStore";
 
 const pendingChallengeKey = "horizon-pending-sign-in";
 
@@ -45,6 +54,7 @@ function formatRetryDelay(seconds: number | null): string {
 
 export type AuthState = {
   account: AuthAccount | null;
+  offlineAccount: AuthAccount | null;
   tokens: AuthTokens | null;
   requestStatus: "idle" | "sending" | "sent";
   canRedeemCode: boolean;
@@ -54,12 +64,17 @@ export type AuthState = {
   requestLink: (email: string, timeZone: string) => Promise<void>;
   redeemCode: (code: string) => Promise<boolean>;
   redeemLink: (token: string) => Promise<boolean>;
-  signOut: () => Promise<void>;
+  signOut: () => Promise<boolean>;
+  retrySession?: () => void;
   resetRequest: () => void;
 };
 
 export function useAuth(): AuthState {
   const [account, setAccount] = useState<AuthAccount | null>(null);
+  const [offlineAccount, setOfflineAccount] = useState<AuthAccount | null>(
+    null,
+  );
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [tokens, setTokens] = useState<AuthTokens | null>(null);
   const [challengeId, setChallengeId] = useState(readPendingChallenge);
   const [requestStatus, setRequestStatus] = useState<
@@ -90,8 +105,15 @@ export function useAuth(): AuthState {
     () =>
       subscribeAuthTokens((updatedTokens, reason) => {
         setTokens(updatedTokens);
-        if (reason === "expired") {
+        if (reason === "signed-out") {
+          setVerifiedOfflineAccount(null);
           setAccount(null);
+          setOfflineAccount(null);
+        }
+        if (reason === "expired") {
+          setVerifiedOfflineAccount(null);
+          setAccount(null);
+          setOfflineAccount(null);
           setError("Your session expired. Please sign in again.");
         }
       }),
@@ -106,6 +128,14 @@ export function useAuth(): AuthState {
         if (!active) return;
         if (!restoredTokens) {
           if (hasStoredRefreshToken()) {
+            const cachedAccount = await readOfflineAccount();
+            if (active && cachedAccount) {
+              setOfflineAccount(cachedAccount);
+              return;
+            }
+          }
+          setOfflineAccount(null);
+          if (hasStoredRefreshToken()) {
             setError(
               "We couldn’t restore your session. Check your connection and refresh this page to try again.",
             );
@@ -117,10 +147,22 @@ export function useAuth(): AuthState {
         );
         if (!active) return;
         setTokens(getAuthTokens() ?? restoredTokens);
+        setVerifiedOfflineAccount(currentAccount.id);
         setAccount(currentAccount);
-      } catch {
+        setOfflineAccount(null);
+        if (restoreAttempt > 0) setError("");
+      } catch (failure) {
         if (!active) return;
         setAccount(null);
+        if (!(failure instanceof AuthApiError) || failure.status >= 500) {
+          const cachedAccount = await readOfflineAccount();
+          if (!active) return;
+          if (cachedAccount) {
+            setOfflineAccount(cachedAccount);
+            return;
+          }
+        }
+        setOfflineAccount(null);
         setError(
           "Your session is still available, but we couldn’t load your account. Check your connection and reload this tab to retry.",
         );
@@ -132,7 +174,14 @@ export function useAuth(): AuthState {
     return () => {
       active = false;
     };
-  }, []);
+  }, [restoreAttempt]);
+
+  useEffect(() => {
+    if (!account || !tokens || !navigator.locks) return;
+    void withOfflineAccountLock(account.id, () =>
+      rememberOfflineAccount(account),
+    ).catch(() => {});
+  }, [account, tokens]);
 
   const requestLink = async (email: string, timeZone: string) => {
     setRequestStatus("sending");
@@ -167,9 +216,12 @@ export function useAuth(): AuthState {
     try {
       const newTokens = await exchange();
       redeemedTokens = newTokens;
+      setVerifiedOfflineAccount(null);
+      setAccount(null);
       setAuthTokens(newTokens);
       const currentAccount = await getCurrentAccount(newTokens.accessToken);
       setTokens(getAuthTokens() ?? newTokens);
+      setVerifiedOfflineAccount(currentAccount.id);
       setAccount(currentAccount);
       rememberChallenge(null);
       setRedemptionStatus("idle");
@@ -207,7 +259,35 @@ export function useAuth(): AuthState {
       : Promise.resolve(false);
 
   const signOut = async () => {
+    const currentAccount = account ?? offlineAccount;
     const refreshToken = getAuthTokens()?.refreshToken ?? tokens?.refreshToken;
+    const clearSession = async () => {
+      if (currentAccount && hasOfflineAccount()) {
+        if (!(await clearSnapshotIfNoPending(currentAccount.id))) {
+          setError("Sync or discard pending Task changes before signing out.");
+          return false;
+        }
+      }
+      setAuthTokens(null, "signed-out");
+      setVerifiedOfflineAccount(null);
+      setTokens(null);
+      setAccount(null);
+      setOfflineAccount(null);
+      forgetOfflineAccount();
+      return true;
+    };
+    try {
+      const cleared =
+        currentAccount && navigator.locks
+          ? await withOfflineAccountLock(currentAccount.id, clearSession)
+          : await clearSession();
+      if (!cleared) return false;
+    } catch {
+      setError(
+        "Offline data could not be checked. Try again before signing out.",
+      );
+      return false;
+    }
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker
         .getRegistration()
@@ -215,19 +295,17 @@ export function useAuth(): AuthState {
         .then((subscription) => subscription?.unsubscribe())
         .catch(() => {});
     }
-    setAuthTokens(null, "signed-out");
-    setTokens(null);
-    setAccount(null);
     setRequestStatus("idle");
     rememberChallenge(null);
     setRedemptionStatus("idle");
     setError("");
-    if (!refreshToken) return;
+    if (!refreshToken) return true;
     try {
       await revokeCurrentSession(refreshToken);
     } catch {
       setError("Signed out here, but the server couldn't revoke this session.");
     }
+    return true;
   };
 
   const resetRequest = () => {
@@ -239,6 +317,7 @@ export function useAuth(): AuthState {
 
   return {
     account,
+    offlineAccount,
     tokens,
     requestStatus,
     canRedeemCode: challengeId !== null,
@@ -249,6 +328,7 @@ export function useAuth(): AuthState {
     redeemLink,
     redeemCode,
     signOut,
+    retrySession: () => setRestoreAttempt((attempt) => attempt + 1),
     resetRequest,
   };
 }

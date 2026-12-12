@@ -54,7 +54,9 @@ export function PlannerShell({
     );
   }
   const signOut = () => {
-    void authState.signOut().then(() => go("/welcome"));
+    void authState.signOut().then((signedOut) => {
+      if (signedOut) go("/welcome");
+    });
   };
   const sidebar = (
     <aside className="sidebar">

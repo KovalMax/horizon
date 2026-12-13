@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AuthScreen } from "./features/auth/AuthScreen";
+import { SessionRestoreScreen } from "./features/auth/SessionRestoreScreen";
 import { useAuth } from "./features/auth/useAuth";
 import type { AuthState } from "./features/auth/useAuth";
 import { PlannerShell } from "./features/planner/PlannerShell";
@@ -161,11 +162,7 @@ export function App() {
   }, [authState.restoring, Boolean(authState.tokens)]);
 
   if (authState.restoring) {
-    return (
-      <main className="welcome-card auth-card" role="status">
-        Restoring your Horizon session…
-      </main>
-    );
+    return <SessionRestoreScreen />;
   }
   const [pathname, search] = route.split("?");
   const isJoinRequestRoute =

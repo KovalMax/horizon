@@ -1,6 +1,11 @@
 import type { PlannerAppState, PageHelpers } from "./context";
 import { Button, Icon } from "../../../shared/ui";
 import { useSpacePlaces } from "../useSpacePlaces";
+import {
+  PlannerEmpty,
+  PlannerError,
+  PlannerLoading,
+} from "../components/PlannerContentState";
 
 export function PlacesPage({
   state,
@@ -52,14 +57,13 @@ export function PlacesPage({
           Owner can change them.
         </p>
       )}
-      {!page && !error && <p role="status">Loading Saved places…</p>}
+      {!page && !error && <PlannerLoading label="Loading Saved places…" />}
       {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <Button variant="outline" onClick={retry}>
-            Retry
-          </Button>
-        </div>
+        <PlannerError
+          title="Saved places couldn’t load"
+          message={error}
+          retry={retry}
+        />
       )}
       <div className="place-controls">
         {counts && (
@@ -153,23 +157,25 @@ export function PlacesPage({
         </div>
       ) : (
         page && (
-          <div className="empty-state">
-            <h2>
-              {hasSavedPlaces
+          <PlannerEmpty
+            icon="pin"
+            title={
+              hasSavedPlaces
                 ? "No places in this category"
-                : "No saved places yet"}
-            </h2>
-            <p>
-              {hasSavedPlaces
+                : "No saved places yet"
+            }
+            description={
+              hasSavedPlaces
                 ? "Choose another category to see more places."
-                : `Save a useful place for everyone in ${space.name}.`}
-            </p>
-            {!hasSavedPlaces && canManage && (
-              <Button variant="outline" onClick={() => setModal("place")}>
-                Save a place
-              </Button>
-            )}
-          </div>
+                : `Useful places saved in ${space.name} will appear here.`
+            }
+            actions={
+              !hasSavedPlaces &&
+              canManage && (
+                <Button onClick={() => setModal("place")}>Save a place</Button>
+              )
+            }
+          />
         )
       )}
       {placeError && <p role="alert">{placeError}</p>}

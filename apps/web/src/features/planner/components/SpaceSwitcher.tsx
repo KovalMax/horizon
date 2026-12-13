@@ -1,6 +1,15 @@
 import type { PlannerAppState } from "../usePlannerApp";
 import { Icon, SpaceGlyph } from "../../../shared/ui";
 
+export function dismissSpaceSwitcher(setOpen: (open: boolean) => void) {
+  setOpen(false);
+  requestAnimationFrame(() =>
+    document
+      .querySelector<HTMLElement>("[data-space-switcher-trigger]")
+      ?.focus({ preventScroll: true }),
+  );
+}
+
 export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
   const {
     spaceSwitcherOpen,
@@ -19,12 +28,14 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
   const targetSection = sections.includes(routeSection)
     ? routeSection
     : "calendar";
+  const closeAndRestoreFocus = () => dismissSpaceSwitcher(setSpaceSwitcherOpen);
+  const selectSpace = (navigate: () => void) => {
+    navigate();
+    closeAndRestoreFocus();
+  };
 
   return (
-    <div
-      className="drawer-backdrop"
-      onClick={() => setSpaceSwitcherOpen(false)}
-    >
+    <div className="drawer-backdrop" onClick={closeAndRestoreFocus}>
       <section
         aria-labelledby="space-switcher-title"
         aria-modal="true"
@@ -37,16 +48,7 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
           <button
             type="button"
             aria-label="Close Space switcher"
-            onClick={() => {
-              setSpaceSwitcherOpen(false);
-              window.setTimeout(
-                () =>
-                  document
-                    .querySelector<HTMLElement>("[data-space-switcher-trigger]")
-                    ?.focus(),
-                0,
-              );
-            }}
+            onClick={closeAndRestoreFocus}
           >
             ×
           </button>
@@ -55,12 +57,12 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
           <button
             aria-current={!isSpacePage ? "page" : undefined}
             className={`switcher-option ${!isSpacePage ? "current" : ""}`}
-            onClick={() => go("/")}
+            onClick={() => selectSpace(() => go("/"))}
           >
             <SpaceGlyph />
             <span className="switcher-option-copy">
               <b>All Spaces</b>
-              <small>Events and To-dos from every Space</small>
+              <small>Events and Tasks from every Space</small>
             </span>
             {!isSpacePage && <span className="switcher-current">Current</span>}
           </button>
@@ -71,7 +73,9 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
                 key={item.id}
                 aria-current={current ? "page" : undefined}
                 className={`switcher-option ${current ? "current" : ""}`}
-                onClick={() => goSpace(item.id, targetSection)}
+                onClick={() =>
+                  selectSpace(() => goSpace(item.id, targetSection))
+                }
               >
                 <SpaceGlyph space={item} />
                 <span className="switcher-option-copy">

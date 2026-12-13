@@ -3,6 +3,11 @@ import type { PlannerAppState, PageHelpers } from "./context";
 import { dateLabel } from "../domain";
 import { Button, Icon, SpaceGlyph } from "../../../shared/ui";
 import { useUpcomingEvents } from "../useUpcomingEvents";
+import {
+  PlannerEmpty,
+  PlannerError,
+  PlannerLoading,
+} from "../components/PlannerContentState";
 
 export function CalendarPage({
   state,
@@ -23,6 +28,7 @@ export function CalendarPage({
   } = state;
   const { pageHeader, eventRow } = helpers;
   const canManage = space.role !== "Viewer";
+  const loadingEvents = eventsStatus === "idle" || eventsStatus === "loading";
   const dateStripRef = useRef<HTMLDivElement>(null);
   const dateForOffset = (offset: number) => {
     const date = new Date();
@@ -42,6 +48,11 @@ export function CalendarPage({
   const selectedEvents = events.filter(
     (event) => event.space === space.id && event.day === calendarDay,
   );
+  const showEmptyDayAction =
+    canManage &&
+    calendarDay >= 0 &&
+    eventsStatus === "ready" &&
+    selectedEvents.length === 0;
   const upcomingEvents = useUpcomingEvents(
     events.filter(
       (event) => event.space === space.id && event.day > calendarDay,
@@ -81,7 +92,7 @@ export function CalendarPage({
       {pageHeader(
         "Calendar",
         "Times follow each event’s time zone",
-        canManage ? (
+        canManage && !showEmptyDayAction ? (
           <Button onClick={() => setModal("event")}>
             <Icon name="plus" />
             New event
@@ -283,23 +294,40 @@ export function CalendarPage({
                   </Button>
                 </div>
               </div>
+              {loadingEvents && selectedEvents.length > 0 && (
+                <p role="status">Loading Calendar events…</p>
+              )}
               {selectedEvents.length ? (
                 <div className="calendar-selected-events">
                   {selectedEvents.map((event) => eventRow(event))}
                 </div>
-              ) : (
-                <div className="calendar-free-day">
-                  <span>
-                    A free day{calendarDay < 0 ? "" : " so far"} — nothing on
-                    the {space.name} calendar.
-                  </span>
-                  {canManage && calendarDay >= 0 && (
-                    <Button variant="outline" onClick={() => setModal("event")}>
-                      <Icon name="plus" /> Add on{" "}
-                      {dateLabel(calendarDay, true).split(",")[0]}
-                    </Button>
-                  )}
-                </div>
+              ) : loadingEvents ? (
+                <PlannerLoading label="Loading Calendar events…" rows={3} />
+              ) : eventsStatus === "ready" ? (
+                <PlannerEmpty
+                  heading="h3"
+                  icon="calendar"
+                  title={calendarDay < 0 ? "A free day" : "A free day so far"}
+                  description={`Nothing on the ${space.name} calendar for this day.`}
+                  actions={
+                    showEmptyDayAction && (
+                      <Button
+                        variant="outline"
+                        onClick={() => setModal("event")}
+                      >
+                        <Icon name="plus" /> New event
+                      </Button>
+                    )
+                  }
+                />
+              ) : null}
+              {eventsStatus === "error" && (
+                <PlannerError
+                  heading="h3"
+                  title="Calendar events couldn’t load"
+                  message={eventError}
+                  retry={retryEvents}
+                />
               )}
               {canManage && selectedEvents.length > 0 && calendarDay >= 0 && (
                 <Button variant="quiet" onClick={() => setModal("event")}>
@@ -325,11 +353,11 @@ export function CalendarPage({
                   {dayEvents.map((event) => eventRow(event))}
                 </div>
               ))
-            ) : (
+            ) : eventsStatus === "ready" ? (
               <p className="calendar-empty-upcoming">
                 No more events in the next few weeks.
               </p>
-            )}
+            ) : null}
           </section>
         </div>
         <aside className="tip-card calendar-tip">
@@ -342,17 +370,6 @@ export function CalendarPage({
           <p>Use the arrow keys in the day strip to move between days.</p>
         </aside>
       </div>
-      {eventsStatus === "loading" && (
-        <p role="status">Loading Calendar events…</p>
-      )}
-      {eventsStatus === "error" && (
-        <div role="alert">
-          <p>{eventError}</p>
-          <Button variant="outline" onClick={retryEvents}>
-            Retry
-          </Button>
-        </div>
-      )}
       {eventError && eventsStatus !== "error" && (
         <p role="alert">{eventError}</p>
       )}

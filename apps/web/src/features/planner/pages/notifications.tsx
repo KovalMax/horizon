@@ -1,6 +1,11 @@
 import type { NotificationItem } from "../notificationsApi";
 import type { PlannerAppState, PageHelpers } from "./context";
 import { Button, Icon } from "../../../shared/ui";
+import {
+  PlannerEmpty,
+  PlannerError,
+  PlannerLoading,
+} from "../components/PlannerContentState";
 
 function notificationIcon(eventType: string): string {
   if (eventType === "task_assignment") return "list";
@@ -89,25 +94,25 @@ export function NotificationsPage({
         "notifications",
       )}
       {state.notificationsStatus === "loading" && (
-        <p role="status">Loading notifications…</p>
+        <PlannerLoading label="Loading notifications…" />
       )}
       {state.notificationsStatus === "error" && (
-        <div role="alert">
-          <p>{state.notificationsError}</p>
-          <Button variant="outline" onClick={state.retryNotifications}>
-            Retry
-          </Button>
-        </div>
+        <PlannerError
+          title="Notifications couldn’t load"
+          message={state.notificationsError}
+          retry={state.retryNotifications}
+        />
       )}
       {state.notificationActionError && (
         <p role="alert">{state.notificationActionError}</p>
       )}
       {state.notificationsStatus === "ready" &&
         state.notifications.length === 0 && (
-          <section className="list-card">
-            <h2>You’re all caught up</h2>
-            <p>New updates from your Spaces will appear here.</p>
-          </section>
+          <PlannerEmpty
+            icon="bell"
+            title="You’re all caught up"
+            description="New updates from your Spaces will appear here."
+          />
         )}
       {state.notificationsStatus === "ready" &&
         state.notifications.length > 0 && (

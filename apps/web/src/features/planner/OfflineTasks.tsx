@@ -22,6 +22,7 @@ import { Button, Icon, SpaceGlyph, SpacePill } from "../../shared/ui";
 import { PageHeader, TaskCompletionButton } from "./components/TimelineRows";
 import type { EventItem } from "./domain";
 import "./offlinePlanner.css";
+import { PlannerEmpty, PlannerLoading } from "./components/PlannerContentState";
 
 function eventSchedule(event: EventItem) {
   if (event.allDay && event.startDate) {
@@ -340,6 +341,16 @@ export function OfflineTasks({
           </details>
         }
       />
+      {!online && (
+        <div className="connection-banner offline-mode-banner" role="status">
+          <Icon name="wifi" />
+          <b>You’re offline</b>
+          <span>
+            View downloaded plans. Task completions can sync when you reconnect;
+            other changes need a connection.
+          </span>
+        </div>
+      )}
       {snapshots.length > 0 && (
         <label className="offline-space">
           <SpaceGlyph space={selected?.space} />
@@ -364,12 +375,20 @@ export function OfflineTasks({
         </p>
       )}
       {auth.error && <p role="alert">{auth.error}</p>}
-      {loading && <p role="status">Loading downloaded plans…</p>}
+      {loading && <PlannerLoading label="Loading downloaded plans…" />}
       {!loading && !storageUnavailable && snapshots.length === 0 && (
-        <p className="offline-empty">
-          No plans downloaded yet. Open the planner while connected to save them
-          for later.
-        </p>
+        <PlannerEmpty
+          icon="layers"
+          title="No plans downloaded yet"
+          description="Open the planner while connected to save plans for later."
+          actions={
+            !online && (
+              <Button variant="outline" onClick={onCheckConnection}>
+                Check connection
+              </Button>
+            )
+          }
+        />
       )}
       {visible.length > 0 && !storageUnavailable && (
         <div className="offline-sections">

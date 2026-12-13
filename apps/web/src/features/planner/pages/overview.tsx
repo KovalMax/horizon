@@ -9,6 +9,11 @@ import {
 import { AppLink, Button, Icon, SpaceGlyph } from "../../../shared/ui";
 import { overviewEventDay, useOverviewRange } from "../useOverviewRange";
 import { useUpcomingEvents } from "../useUpcomingEvents";
+import {
+  PlannerEmpty,
+  PlannerError,
+  PlannerLoading,
+} from "../components/PlannerContentState";
 
 export function OverviewPage({
   state,
@@ -81,15 +86,37 @@ export function OverviewPage({
   const timelineLoading = timelineSources.some(
     ({ status }) => status === "idle" || status === "loading",
   );
+  const firstUse =
+    filter === "all" &&
+    hidden.length === 0 &&
+    activeSpaces.length === 1 &&
+    activeSpaces[0].tone === "personal" &&
+    state.spacesStatus === "ready" &&
+    state.eventsStatus === "ready" &&
+    state.tasksStatus === "ready" &&
+    state.eventsNextOffset === null &&
+    state.tasksNextOffset === null &&
+    state.listsNextOffset === null &&
+    state.events.length === 0 &&
+    state.tasks.length === 0 &&
+    !Object.values(state.taskLists).some((lists) => lists.length > 0) &&
+    timelineDays.length === 0;
+  const editableSpace =
+    activeSpaces.find(
+      (item) => item.tone === "personal" && item.role !== "Viewer",
+    ) ?? activeSpaces.find((item) => item.role !== "Viewer");
+  const ownedSpace = activeSpaces.find((item) => item.role === "Owner");
+  const newEvent = editableSpace && (
+    <Button onClick={() => setModal("event")}>
+      <Icon name="plus" /> New event
+    </Button>
+  );
   return (
     <>
       {pageHeader(
         "Your plans",
         "See what’s coming up across your Spaces.",
-        <Button onClick={() => setModal("event")}>
-          <Icon name="plus" />
-          New event
-        </Button>,
+        !firstUse && newEvent,
       )}
       <section className="overview-section" aria-labelledby="upcoming-heading">
         <h2 id="upcoming-heading" className="overview-heading">
@@ -142,32 +169,58 @@ export function OverviewPage({
         </div>
         <div className="timeline">
           {noSpacesVisible ? (
-            <section className="list-card empty-overview" role="status">
-              <Icon name="layers" />
-              <div>
-                <h3>All Spaces are filtered out</h3>
-                <p>Turn a Space back on above to see its events and To-dos.</p>
-              </div>
-            </section>
+            <PlannerEmpty
+              heading="h3"
+              icon="layers"
+              title="All Spaces are filtered out"
+              description="Turn a Space back on above to see its events and To-dos."
+            />
           ) : timelineDays.length === 0 && failedSources.length > 0 ? (
-            <section className="list-card">
-              <p role="alert">The timeline couldn’t be loaded.</p>
-              <Button
-                variant="outline"
-                onClick={() => failedSources.forEach(({ retry }) => retry())}
-              >
-                Retry timeline
-              </Button>
-            </section>
+            <PlannerError
+              heading="h3"
+              title="The timeline couldn’t be loaded."
+              retryLabel="Retry timeline"
+              retry={() => failedSources.forEach(({ retry }) => retry())}
+            />
           ) : timelineDays.length === 0 && timelineLoading ? (
-            <p role="status">Loading timeline…</p>
+            <PlannerLoading label="Loading timeline…" />
           ) : timelineDays.length === 0 ? (
-            <section className="list-card empty-overview" role="status">
-              <Icon name="calendar" />
-              <div>
-                <h3>Nothing scheduled in the next 60 days</h3>
-              </div>
-            </section>
+            <PlannerEmpty
+              heading="h3"
+              icon="calendar"
+              title="Nothing scheduled in the next 60 days"
+              description={
+                firstUse
+                  ? "Your personal Space is ready. Upcoming Calendar events and Tasks from your Spaces will appear here."
+                  : filter !== "all" || hidden.length
+                    ? "Adjust your filters to see more plans."
+                    : "Upcoming Calendar events and Tasks from your Spaces will appear here."
+              }
+              actions={
+                firstUse &&
+                editableSpace && (
+                  <>
+                    {newEvent}
+                    <AppLink
+                      className="button outline"
+                      to={`/spaces/${editableSpace.id}/tasks`}
+                      onNavigate={state.go}
+                    >
+                      Start a To-do list
+                    </AppLink>
+                    {ownedSpace && (
+                      <AppLink
+                        className="button quiet"
+                        to={`/spaces/${ownedSpace.id}/members`}
+                        onNavigate={state.go}
+                      >
+                        Invite someone
+                      </AppLink>
+                    )}
+                  </>
+                )
+              }
+            />
           ) : (
             timelineDays.map(([day, { events, tasks }]) => (
               <section className="day-card" key={day}>

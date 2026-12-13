@@ -213,7 +213,7 @@ export function PlannerShell({
             onClick={() => setSpaceSwitcherOpen(!spaceSwitcherOpen)}
           >
             <SpaceGlyph space={isSpacePage ? space : undefined} />
-            <span>
+            <span className="mobile-space-switch-copy">
               <small>{isSpacePage ? "Space" : "Showing"}</small>
               <b title={isSpacePage ? space.name : "All Spaces"}>
                 {isSpacePage ? space.name : "All Spaces"}

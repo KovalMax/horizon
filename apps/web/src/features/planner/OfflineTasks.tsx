@@ -343,8 +343,10 @@ export function OfflineTasks({
       />
       {!online && (
         <div className="connection-banner offline-mode-banner" role="status">
-          <Icon name="wifi" />
-          <b>You’re offline</b>
+          <b className="offline-mode-title">
+            <Icon name="wifi" size={16} />
+            You’re offline
+          </b>
           <span>
             View downloaded plans. Task completions can sync when you reconnect;
             other changes need a connection.

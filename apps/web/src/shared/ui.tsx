@@ -13,6 +13,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     "aria-hidden": true as const,
   };
   const paths: Record<string, ReactNode> = {
+    close: <path d="m6 6 12 12M18 6 6 18" />,
     warning: (
       <>
         <path d="M10.3 4.7 2.6 18a1.8 1.8 0 0 0 1.6 2.7h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 4.7a2 2 0 0 0-3.4 0Z" />

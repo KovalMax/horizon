@@ -257,6 +257,9 @@ select:focus-visible {
   border: 0;
   border-radius: 50%;
 }
+.space-glyph > svg {
+  display: block;
+}
 .selected-dot {
   width: 8px;
   height: 8px;
@@ -329,6 +332,12 @@ select:focus-visible {
   border: 1px solid var(--warning-border);
   border-radius: var(--radius);
   text-align: left;
+}
+.offline-mode-title {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
 }
 .planner-content-state {
   min-width: 0;
@@ -2357,6 +2366,10 @@ select,
   gap: 14px;
   max-height: 85dvh;
 }
+.space-switcher .drawer-heading > button {
+  display: grid;
+  place-items: center;
+}
 .switcher-options {
   display: grid;
   gap: 8px;
@@ -2373,6 +2386,20 @@ select,
   background: #fff;
   text-align: left;
   cursor: pointer;
+}
+.switcher-option > .space-glyph {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  border-radius: 10px;
+}
+.switcher-option > .space-glyph.all {
+  border-color: transparent;
+}
+.switcher-option > .space-glyph.all > svg,
+.mobile-space-switch > .space-glyph.all > svg {
+  width: 16px;
+  height: 16px;
 }
 .switcher-option:hover {
   background: #f6f8f5;
@@ -2607,21 +2634,30 @@ select,
     gap: 8px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 4px 10px 4px 4px;
+    padding: 4px 12px 4px 5px;
     background: #fff;
     text-align: left;
     cursor: pointer;
   }
-  .mobile-space-switch > span:nth-child(2) {
+  .mobile-space-switch > .space-glyph {
+    border-radius: 50%;
+  }
+  .mobile-space-switch > .space-glyph.all {
+    border-color: transparent;
+  }
+  .mobile-space-switch-copy {
     display: grid;
     min-width: 0;
+    gap: 2px;
   }
   .mobile-space-switch > svg {
     flex-shrink: 0;
+    color: var(--muted);
   }
   .mobile-space-switch small {
     color: var(--muted);
     font-size: 10px;
+    line-height: 1.1;
   }
   .mobile-space-switch b {
     overflow: hidden;
@@ -2632,8 +2668,8 @@ select,
   .mobile-icon {
     position: relative;
     display: grid;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     place-items: center;
     border: 0;
     border-radius: 50%;

@@ -39,6 +39,7 @@ export function TasksPage({
             New Task
           </Button>
         ) : null,
+        "tasks",
       )}
       {!canManage && (
         <p className="read-only-notice">

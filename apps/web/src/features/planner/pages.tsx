@@ -22,7 +22,15 @@ function buildPageHelpers(
     title,
     description,
     action,
-  ) => <PageHeader title={title} description={description} action={action} />;
+    tourAnchor,
+  ) => (
+    <PageHeader
+      title={title}
+      description={description}
+      action={action}
+      tourAnchor={tourAnchor}
+    />
+  );
   const taskRow: PageHelpers["taskRow"] = (task, withSpace = false) => (
     <TaskRow
       key={`task-${task.id}`}
@@ -48,7 +56,12 @@ function buildPageHelpers(
 
 export function renderPageContent(
   state: PlannerAppState,
-  account: { email: string; signOut: () => void } | null,
+  account: {
+    email: string;
+    signOut: () => void;
+    replayTour?: () => void;
+    openChecklist?: () => void;
+  } | null,
 ): ReactNode {
   const { activeSpaces } = state;
   const helpers = buildPageHelpers(state, activeSpaces);

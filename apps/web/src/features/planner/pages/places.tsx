@@ -44,6 +44,7 @@ export function PlacesPage({
             Save a place
           </Button>
         ) : undefined,
+        "places",
       )}
       {!canManage && (
         <p className="read-only-notice">

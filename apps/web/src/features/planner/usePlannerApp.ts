@@ -53,6 +53,8 @@ import {
   withOfflineAccountLock,
 } from "../auth/offlineSession";
 import { hasCurrentStoredSession, type AuthAccount } from "../auth/api";
+import { useSetupChecklist } from "./useSetupChecklist";
+import { readWelcomeJoinReceipt } from "./welcomeRecovery";
 
 type ModalKind = "event" | "task" | "place" | "space" | "list" | "";
 
@@ -133,6 +135,7 @@ export function usePlannerApp(
   account?: AuthAccount | null,
   ready: ServiceReadiness | "checking" = "checking",
 ) {
+  const setupChecklist = useSetupChecklist(account?.id);
   const isOffline = ready === "unavailable";
   const [path, setPath] = useState(window.location.pathname);
   const [serverSpaces, setServerSpaces] = useState<Space[]>([]);
@@ -443,8 +446,12 @@ export function usePlannerApp(
     currentSpaceId,
     memberSpaceId,
     loadOwnerManagement: showMembers && currentSpaceIsOwned,
-    showInvitations: showOverview,
-    showOwnJoinRequests: path === "/welcome",
+    showInvitations:
+      showOverview || account?.onboarding_status === "welcome_pending",
+    showOwnJoinRequests:
+      path === "/welcome" ||
+      (account?.onboarding_status === "welcome_pending" &&
+        !!readWelcomeJoinReceipt(account.id)),
     setServerSpaces,
     setSpacesReload,
     setSpacesError,
@@ -580,6 +587,31 @@ export function usePlannerApp(
     today.setHours(12, 0, 0, 0);
     return Math.round((selectedDate.getTime() - today.getTime()) / 86_400_000);
   };
+  const addSharedSpace = async (name: string) => {
+    setCreatingSpace(true);
+    setSpacesError("");
+    try {
+      const created = await createSharedSpace(accessToken, name);
+      setupChecklist.record("space");
+      setServerSpaces((current) => [...current, created]);
+      setSpacesStatus("ready");
+      showToast("Shared Space created.");
+      return created;
+    } catch (error) {
+      setSpacesError(
+        error instanceof SpacesApiError && error.status === 400
+          ? "Enter a Space name with 1–80 characters."
+          : error instanceof SpacesApiError &&
+              error.code === "space_limit_reached"
+            ? "You can own up to 10 active shared Spaces. Delete one or transfer ownership before creating another."
+            : "The Space couldn’t be created. Check your connection and try again.",
+      );
+      return null;
+    } finally {
+      setCreatingSpace(false);
+    }
+  };
+
   const submitModal = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -695,6 +727,8 @@ export function usePlannerApp(
             );
           }
         } else {
+          if (saved.startsAt && Date.parse(saved.startsAt) >= Date.now())
+            setupChecklist.record("event");
           if (saved.repeat) setEventsReload((current) => current + 1);
           else setEvents((current) => [saved, ...current]);
         }
@@ -722,26 +756,10 @@ export function usePlannerApp(
       return;
     }
     if (modal === "space") {
-      setCreatingSpace(true);
-      setSpacesError("");
-      try {
-        const created = await createSharedSpace(accessToken, title);
-        setServerSpaces((current) => [...current, created]);
-        setSpacesStatus("ready");
+      const created = await addSharedSpace(title);
+      if (created) {
         closeModal();
         go(`/spaces/${created.id}/calendar`);
-        showToast("Shared Space created.");
-      } catch (error) {
-        setSpacesError(
-          error instanceof SpacesApiError && error.status === 400
-            ? "Enter a Space name with 1–80 characters."
-            : error instanceof SpacesApiError &&
-                error.code === "space_limit_reached"
-              ? "You can own up to 10 active shared Spaces. Delete one or transfer ownership before creating another."
-              : "The Space couldn’t be created. Check your connection and try again.",
-        );
-      } finally {
-        setCreatingSpace(false);
       }
       return;
     }
@@ -844,7 +862,8 @@ export function usePlannerApp(
       setSavingPlace(true);
       setPlaceError("");
       try {
-        await createSavedPlace(accessToken, space.id, place);
+        const saved = await createSavedPlace(accessToken, space.id, place);
+        if (saved.id) setupChecklist.record({ placeId: saved.id });
         setPlacesRevision((value) => value + 1);
         closeModal();
         showToast("Saved place added to this Space.");
@@ -862,6 +881,10 @@ export function usePlannerApp(
       return;
     }
     if (modal === "list") {
+      if (!editingList) {
+        if (await createTaskList(title)) closeModal();
+        return;
+      }
       if (space.role === "Viewer") {
         setTaskError(taskPermissionError);
         return;
@@ -870,47 +893,30 @@ export function usePlannerApp(
       setSavingTask(true);
       setTaskError("");
       try {
-        if (editingList) {
-          const updated = await updateTodoList(
-            accessToken,
-            editingList.id,
-            listName,
-          );
-          setServerTaskLists((all) => ({
-            ...all,
-            [space.id]: (all[space.id] ?? []).map((list) =>
-              list.id === updated.id ? updated : list,
-            ),
-          }));
-          setTaskLists((all) => ({
-            ...all,
-            [space.id]: (all[space.id] ?? []).map((name) =>
-              name === editingList.name ? updated.name : name,
-            ),
-          }));
-          setTasks((all) =>
-            all.map((task) =>
-              task.listId === updated.id
-                ? { ...task, list: updated.name }
-                : task,
-            ),
-          );
-          closeModal();
-          showToast("To-do list renamed.");
-          return;
-        }
-        const created = await createTodoList(accessToken, space.id, listName);
+        const updated = await updateTodoList(
+          accessToken,
+          editingList.id,
+          listName,
+        );
         setServerTaskLists((all) => ({
           ...all,
-          [space.id]: [...(all[space.id] ?? []), created],
+          [space.id]: (all[space.id] ?? []).map((list) =>
+            list.id === updated.id ? updated : list,
+          ),
         }));
         setTaskLists((all) => ({
           ...all,
-          [space.id]: [...new Set([...(all[space.id] ?? []), created.name])],
+          [space.id]: (all[space.id] ?? []).map((name) =>
+            name === editingList.name ? updated.name : name,
+          ),
         }));
-        setTasksStatus("ready");
+        setTasks((all) =>
+          all.map((task) =>
+            task.listId === updated.id ? { ...task, list: updated.name } : task,
+          ),
+        );
         closeModal();
-        showToast("To-do list saved to this Space.");
+        showToast("To-do list renamed.");
       } catch (error) {
         setTaskError(
           error instanceof TodosApiError && error.status === 403
@@ -1135,6 +1141,7 @@ export function usePlannerApp(
     setTaskError("");
     try {
       const created = await createTodoList(accessToken, space.id, listName);
+      setupChecklist.record("list");
       setServerTaskLists((all) => ({
         ...all,
         [space.id]: [...(all[space.id] ?? []), created],
@@ -1286,6 +1293,8 @@ export function usePlannerApp(
     deletedSpaces,
     deletedSpacesStatus,
     creatingSpace,
+    addSharedSpace,
+    setupChecklist,
     accessToken,
     path,
     reminderTime,

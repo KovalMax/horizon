@@ -131,6 +131,18 @@ impl AuthApplication {
             .ok_or(AuthError::Unauthorized)
     }
 
+    pub async fn advance_onboarding(
+        &self,
+        token: &str,
+        step: super::models::OnboardingStep,
+    ) -> Result<super::models::OnboardingStatus, AuthError> {
+        let claims = self.access_principal(token)?;
+        self.repository
+            .advance_onboarding(claims.user_id, claims.session_id, step)
+            .await?
+            .ok_or(AuthError::Unauthorized)
+    }
+
     pub async fn revoke_current_session(&self, token: &str) -> Result<(), AuthError> {
         if token.len() < 32 || token.len() > 256 {
             return Err(AuthError::Unauthorized);

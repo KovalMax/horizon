@@ -2,19 +2,25 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::models::AuthenticatedSession;
+use super::models::{AuthenticatedSession, OnboardingStatus};
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct AccountResponse {
     pub id: Uuid,
     pub email: String,
+    pub onboarding_status: OnboardingStatus,
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct OnboardingResponse {
+    pub onboarding_status: OnboardingStatus,
+}
 impl From<super::models::Account> for AccountResponse {
     fn from(account: super::models::Account) -> Self {
         Self {
             id: account.id,
             email: account.email,
+            onboarding_status: account.onboarding_status,
         }
     }
 }

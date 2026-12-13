@@ -86,6 +86,7 @@ export function NotificationsPage({
         >
           Mark all read
         </Button>,
+        "notifications",
       )}
       {state.notificationsStatus === "loading" && (
         <p role="status">Loading notifications…</p>

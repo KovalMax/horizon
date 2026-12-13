@@ -16,6 +16,8 @@ use utoipa::{
         auth::controllers::refresh_token,
         auth::controllers::revoke_current_session,
         auth::controllers::current_account,
+        auth::controllers::finish_welcome,
+        auth::controllers::finish_tour,
         notifications::controllers::list_notifications,
         notifications::controllers::mark_notification_read,
         notifications::controllers::mark_all_notifications_read,

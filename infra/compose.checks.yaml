@@ -17,7 +17,8 @@ services:
       context: ../apps/api
       dockerfile: ../../infra/docker/api/Dockerfile
     environment:
-      CARGO_BUILD_JOBS:
+      # Parallel Rust test linkers can exhaust memory in the local Docker VM.
+      CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
       POSTGRES_HOST: db
       POSTGRES_DB: horizon_test
       POSTGRES_USER: horizon_test

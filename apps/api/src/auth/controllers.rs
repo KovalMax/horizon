@@ -1,15 +1,16 @@
 use super::{
-    models::AuthError,
+    models::{AuthError, OnboardingStatus, OnboardingStep},
     requests::{MagicLinkRequest, RedeemMagicLinkRequest},
     responses::{
-        AccountResponse, AuthenticationResponse, MagicLinkAccepted, Problem, TokenPairResponse,
+        AccountResponse, AuthenticationResponse, MagicLinkAccepted, OnboardingResponse, Problem,
+        TokenPairResponse,
     },
     services::AuthApplication,
 };
 use actix_web::{
     delete, get,
     http::{header, StatusCode},
-    post, web, HttpRequest, HttpResponse,
+    post, put, web, HttpRequest, HttpResponse,
 };
 use std::net::IpAddr;
 
@@ -278,6 +279,61 @@ pub async fn current_account(
     };
     match state.current_account(token).await {
         Ok(account) => HttpResponse::Ok().json(AccountResponse::from(account)),
+        Err(AuthError::Unauthorized) => unauthorized(),
+        Err(_) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Service unavailable",
+            "database_unavailable",
+        ),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/account/me/onboarding/welcome",
+    security(("accessBearer" = [])),
+    responses(
+        (status = 200, description = "Current onboarding status", body = OnboardingResponse),
+        (status = 401, description = "Access token is invalid or expired", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Service unavailable", body = Problem, content_type = "application/problem+json")
+    )
+)]
+#[put("/account/me/onboarding/welcome")]
+pub async fn finish_welcome(
+    state: web::Data<AuthApplication>,
+    request: HttpRequest,
+) -> HttpResponse {
+    let Some(token) = bearer_token(&request) else {
+        return unauthorized();
+    };
+    onboarding_response(
+        state
+            .advance_onboarding(token, OnboardingStep::Welcome)
+            .await,
+    )
+}
+
+#[utoipa::path(
+    put,
+    path = "/account/me/onboarding/tour",
+    security(("accessBearer" = [])),
+    responses(
+        (status = 200, description = "Current onboarding status", body = OnboardingResponse),
+        (status = 401, description = "Access token is invalid or expired", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Service unavailable", body = Problem, content_type = "application/problem+json")
+    )
+)]
+#[put("/account/me/onboarding/tour")]
+pub async fn finish_tour(state: web::Data<AuthApplication>, request: HttpRequest) -> HttpResponse {
+    let Some(token) = bearer_token(&request) else {
+        return unauthorized();
+    };
+    onboarding_response(state.advance_onboarding(token, OnboardingStep::Tour).await)
+}
+
+fn onboarding_response(result: Result<OnboardingStatus, AuthError>) -> HttpResponse {
+    match result {
+        Ok(onboarding_status) => HttpResponse::Ok().json(OnboardingResponse { onboarding_status }),
         Err(AuthError::Unauthorized) => unauthorized(),
         Err(_) => problem(
             StatusCode::SERVICE_UNAVAILABLE,

@@ -97,7 +97,7 @@ export function CalendarPage({
       <div className="calendar-layout">
         <div className="calendar-main-column">
           <section className="calendar-board" aria-label="Space calendar">
-            <div className="calendar-toolbar">
+            <div className="calendar-toolbar" data-tour="calendar">
               <label className="calendar-date-picker">
                 <strong>{monthLabel}</strong>
                 <span aria-hidden="true">⌄</span>

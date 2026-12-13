@@ -4,7 +4,9 @@ import { readProblemCode } from "../../shared/emailValidation";
 export type AuthAccount = {
   id: string;
   email: string;
+  onboarding_status?: OnboardingStatus;
 };
+type OnboardingStatus = "welcome_pending" | "tour_pending" | "handled";
 
 export type AuthTokens = {
   accessToken: string;
@@ -331,6 +333,24 @@ export async function getCurrentAccount(
   });
   if (!response.ok) throw new AuthApiError(response.status);
   return response.json() as Promise<AuthAccount>;
+}
+
+export async function finishAccountOnboardingStep(
+  accessToken: string,
+  step: "welcome" | "tour",
+): Promise<OnboardingStatus> {
+  const response = await authenticatedFetch(
+    `/api/account/me/onboarding/${step}`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  if (!response.ok) throw new AuthApiError(response.status);
+  const { onboarding_status } = (await response.json()) as {
+    onboarding_status: OnboardingStatus;
+  };
+  return onboarding_status;
 }
 
 export async function revokeCurrentSession(

@@ -94,9 +94,97 @@ async function signIn(
       page.getByRole("button", { name: "Request access" }),
     ).toBeVisible();
   } else {
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Your personal Space is ready" }),
+    ).toBeVisible();
+    if (options.entry) {
+      await page
+        .getByRole("button", { name: "Review Space invitations" })
+        .click();
+      await skipTour(page);
+    } else {
+      await continueSolo(page);
+      await page.goto("/");
+    }
+    await expect(
+      page.getByRole("heading", { name: "Your plans" }),
+    ).toBeVisible();
   }
   expect(Boolean(new URL(page.url()).hash)).toBe(false);
+}
+
+async function continueSolo(page: Page) {
+  await page.getByRole("button", { name: "Continue solo for now" }).click();
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/calendar$/);
+  await skipTour(page);
+}
+
+async function skipTour(page: Page) {
+  const tour = page.getByRole("dialog", { name: "Welcome to Horizon" });
+  await tour.getByRole("button", { name: "Skip for now" }).click();
+  await expect(tour).toHaveCount(0);
+}
+
+async function completeChecklist(page: Page) {
+  const checklist = page.getByRole("dialog", {
+    name: "Your Horizon, ready to go",
+  });
+  await expect(checklist.getByRole("status")).toHaveText("0 of 4 done");
+  await checklist.getByRole("button", { name: "Create list" }).click();
+  const listForm = page.getByRole("dialog", { name: "New list" });
+  await listForm.getByLabel("List name").fill("First checklist list");
+  await page.route("**/api/spaces/*/lists", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 503 })
+      : route.continue(),
+  );
+  await listForm.getByRole("button", { name: "Create list" }).click();
+  await expect(listForm.getByRole("alert")).toContainText("couldn’t be saved");
+  await listForm.getByRole("button", { name: "Close dialog" }).click();
+  await page.unroute("**/api/spaces/*/lists");
+  const progressButton = page.getByRole("button", {
+    name: /Setup checklist ·/,
+  });
+  await expect(progressButton).toHaveText("Setup checklist · 0 of 4");
+  await progressButton.click();
+  await checklist.getByRole("button", { name: "Create list" }).click();
+  await listForm.getByLabel("List name").fill("First checklist list");
+  await listForm.getByRole("button", { name: "Create list" }).click();
+  await expect(progressButton).toHaveText("Setup checklist · 1 of 4");
+  await progressButton.click();
+  await checklist.getByRole("button", { name: "Add event" }).click();
+  const eventForm = page.getByRole("dialog", { name: "New event" });
+  await eventForm.getByLabel("Title").fill("An upcoming event");
+  await eventForm
+    .getByLabel("Date", { exact: true })
+    .fill(new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10));
+  await eventForm.getByRole("button", { name: "Add event" }).click();
+  await expect(progressButton).toHaveText("Setup checklist · 2 of 4");
+  for (const [index, place] of [
+    "Community library",
+    "Local bakery",
+  ].entries()) {
+    await progressButton.click();
+    await expect(
+      checklist.getByText(`${index} of 2 places saved`),
+    ).toBeVisible();
+    await checklist.getByRole("button", { name: "Save a place" }).click();
+    const placeForm = page.getByRole("dialog", { name: "Save a place" });
+    await placeForm.getByLabel("Place name").fill(place);
+    await placeForm.getByLabel("Address").fill("Main Street");
+    await placeForm.getByRole("button", { name: "Save place" }).click();
+    await expect(placeForm).toHaveCount(0);
+  }
+  await expect(progressButton).toHaveText("Setup checklist · 3 of 4");
+  await progressButton.click();
+  await checklist.getByRole("button", { name: "Create Space" }).click();
+  const spaceForm = page.getByRole("dialog", { name: "New shared Space" });
+  await spaceForm.getByLabel("Space name").fill("Checklist Space");
+  await spaceForm.getByRole("button", { name: "Create Space" }).click();
+  await expect(progressButton).toHaveText("Setup checklist · 4 of 4");
+  await progressButton.click();
+  await checklist.getByRole("button", { name: "All set" }).click();
+  await expect(checklist).toHaveCount(0);
 }
 
 async function createSpace(page: Page, name: string) {
@@ -330,7 +418,105 @@ test("signs in with the emailed code without opening the magic link", async ({
     throw new Error("Could not enter the sign-in code");
   });
   await page.getByRole("button", { name: "Sign in with code" }).click();
-  await expect(page.getByRole("heading", { name: "Your plans" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your personal Space is ready" }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Create a shared Space" }).click();
+  await page.getByLabel("Space name").fill("First shared Space");
+  await page.route("**/api/account/me/onboarding/welcome", (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  await page.getByRole("button", { name: "Create Space" }).click();
+  await expect(page.getByRole("alert")).toContainText("couldn’t finish setup");
+  await page.unroute("**/api/account/me/onboarding/welcome");
+  await page.reload();
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const saved = await fetch(input, init);
+      if (input === "/api/account/me/onboarding/welcome" && saved.ok) {
+        throw new TypeError("Simulated lost onboarding response");
+      }
+      return saved;
+    };
+  });
+  await page.getByRole("button", { name: "Continue to Horizon" }).click();
+  await expect(page.getByRole("alert")).toContainText("couldn’t finish setup");
+  await page.reload();
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/members$/);
+  await expect(
+    page.getByRole("dialog", { name: "Welcome to Horizon" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 750 });
+  const tour = page.getByRole("dialog");
+  await tour.getByRole("button", { name: "Show me around" }).click();
+  for (const [index, title] of [
+    "Spaces keep plans together",
+    "Pick a day, see its plans",
+    "To-dos and shopping lists",
+    "Save the places you visit often",
+    "Stay in the loop",
+  ].entries()) {
+    const heading = tour.getByRole("heading", { name: title });
+    await expect(heading).toBeFocused();
+    await expect(tour.getByText(`Step ${index + 1} of 5`)).toBeVisible();
+    if (index === 1) {
+      await tour.getByRole("button", { name: "Back" }).click();
+      await expect(
+        tour.getByRole("heading", { name: "Spaces keep plans together" }),
+      ).toBeFocused();
+      await tour.getByRole("button", { name: "Next" }).click();
+      await expect(heading).toBeFocused();
+    }
+    await tour
+      .getByRole("button", { name: index === 4 ? "Finish" : "Next" })
+      .click();
+  }
+  await completeChecklist(page);
+  await expect(tour).toHaveCount(0);
+  await page.goto("/notifications");
+  const notifications = page.getByRole("heading", {
+    name: "Notifications",
+    exact: true,
+  });
+  await expect(notifications).toBeVisible();
+  await page.reload();
+  await expect(notifications).toBeVisible();
+  await expect(tour).toHaveCount(0);
+  await page.goto("/settings");
+  const checklist = page.getByRole("dialog", {
+    name: "Your Horizon, ready to go",
+  });
+  await page.getByRole("button", { name: "Open setup checklist" }).click();
+  await expect(checklist.getByRole("status")).toHaveText("4 of 4 done");
+  await expect(checklist).toHaveCSS("bottom", "0px");
+  await page.mouse.click(2, 2);
+  await expect(checklist).toHaveCount(0);
+  const replay = page.getByRole("button", { name: "Replay the tour" });
+  await replay.click();
+  await expect(
+    tour.getByRole("heading", { name: "Welcome to Horizon" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(tour).toHaveCount(0);
+  await expect(replay).toBeFocused();
+  await page.evaluate(() => history.pushState({}, "", window.location.href));
+  await replay.click();
+  await page.goBack();
+  await expect(tour).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings$/);
+  await replay.click();
+  await page.mouse.click(2, 2);
+  await expect(tour).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await expect(
+    page.getByRole("button", { name: "First shared Space Owner" }),
+  ).toHaveCount(1);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "First shared Space Owner" }),
+  ).toBeVisible();
   const fragment = new URL(link).hash;
   const token = new URLSearchParams(fragment.slice(1)).get("token");
   const replayStatus = await page.evaluate(async (token) => {
@@ -1244,6 +1430,8 @@ test("an approved Editor writes shared content that an invited Viewer can only r
     await expect(
       owner.getByRole("combobox", { name: `Role for ${editorEmail}` }),
     ).toHaveValue("editor");
+    await editor.getByRole("button", { name: "Continue to Horizon" }).click();
+    await continueSolo(editor);
     await editor.goto(`${space}/tasks`);
     await expect(
       editor.getByRole("button", { name: `${title} Editor` }),

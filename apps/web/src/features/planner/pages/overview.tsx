@@ -273,7 +273,11 @@ export function OverviewPage({
           className="overview-section"
           aria-labelledby="your-spaces-heading"
         >
-          <h2 id="your-spaces-heading" className="overview-heading">
+          <h2
+            id="your-spaces-heading"
+            className="overview-heading"
+            data-tour="spaces"
+          >
             Your Spaces
           </h2>
           <div className="space-cards">

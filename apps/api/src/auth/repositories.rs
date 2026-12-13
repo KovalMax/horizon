@@ -131,6 +131,13 @@ pub trait AuthRepository: Send + Sync {
         session_id: Uuid,
     ) -> Result<Option<super::models::Account>, super::models::AuthError>;
 
+    async fn advance_onboarding(
+        &self,
+        user_id: Uuid,
+        session_id: Uuid,
+        step: super::models::OnboardingStep,
+    ) -> Result<Option<super::models::OnboardingStatus>, AuthError>;
+
     async fn revoke_refresh_session(
         &self,
         secret_hash: Vec<u8>,
@@ -227,8 +234,8 @@ impl AuthRepository for PostgresAuthRepository {
         user_id: Uuid,
         session_id: Uuid,
     ) -> Result<Option<super::models::Account>, super::models::AuthError> {
-        sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT users.id, email_identities.email_normalized \
+        sqlx::query_as::<_, (Uuid, String, super::models::OnboardingStatus)>(
+            "SELECT users.id, email_identities.email_normalized, users.onboarding_status \
              FROM auth_sessions s JOIN users ON users.id = s.user_id \
              JOIN email_identities ON email_identities.user_id = users.id \
              WHERE s.id = $1 AND s.user_id = $2 AND users.status = 'active' \
@@ -239,10 +246,45 @@ impl AuthRepository for PostgresAuthRepository {
         .bind(user_id)
         .fetch_optional(&self.pool)
         .await
-        .map(|row| row.map(|(id, email)| super::models::Account { id, email }))
+        .map(|row| {
+            row.map(|(id, email, onboarding_status)| Account {
+                id,
+                email,
+                onboarding_status,
+            })
+        })
         .map_err(|error| {
             log::error!(target: "horizon_api::database", "auth.find_active_account failed: {error}");
             super::models::AuthError::Unavailable
+        })
+    }
+
+    async fn advance_onboarding(
+        &self,
+        user_id: Uuid,
+        session_id: Uuid,
+        step: super::models::OnboardingStep,
+    ) -> Result<Option<super::models::OnboardingStatus>, AuthError> {
+        let (from, to) = step.transition();
+        sqlx::query_scalar(
+            "UPDATE users SET onboarding_status = CASE \
+                 WHEN onboarding_status = $3 THEN $4 \
+                 ELSE onboarding_status END \
+             WHERE id = $1 AND status = 'active' AND EXISTS ( \
+                 SELECT 1 FROM auth_sessions \
+                 WHERE id = $2 AND user_id = $1 AND revoked_at IS NULL \
+                   AND idle_expires_at > now() AND absolute_expires_at > now() \
+             ) RETURNING onboarding_status",
+        )
+        .bind(user_id)
+        .bind(session_id)
+        .bind(from)
+        .bind(to)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| {
+            log::error!(target: "horizon_api::database", "auth.advance_onboarding failed: {error}");
+            AuthError::Unavailable
         })
     }
 
@@ -336,8 +378,8 @@ impl AuthRepository for PostgresAuthRepository {
             return Err(AuthError::Unauthorized);
         }
 
-        let existing_user = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT users.id, users.status FROM email_identities \
+        let existing_user = sqlx::query_as::<_, (Uuid, String, super::models::OnboardingStatus)>(
+            "SELECT users.id, users.status, users.onboarding_status FROM email_identities \
              JOIN users ON users.id = email_identities.user_id \
              WHERE email_identities.email_normalized = $1 FOR UPDATE OF users",
         )
@@ -345,18 +387,22 @@ impl AuthRepository for PostgresAuthRepository {
         .fetch_optional(&mut *transaction)
         .await
         .map_err(|_| AuthError::Unavailable)?;
-        let user_id = match existing_user {
-            Some((id, status)) if status == "active" => id,
+        let (user_id, onboarding_status) = match existing_user {
+            Some((id, status, onboarding_status)) if status == "active" => (id, onboarding_status),
             Some(_) => return Err(AuthError::Unauthorized),
             None => {
                 let user_id = Uuid::new_v4();
                 let identity_id = Uuid::new_v4();
-                sqlx::query("INSERT INTO users (id, time_zone) VALUES ($1, $2)")
-                    .bind(user_id)
-                    .bind(time_zone)
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(|_| AuthError::Unavailable)?;
+                sqlx::query(
+                    "INSERT INTO users (id, time_zone, onboarding_status) \
+                     VALUES ($1, $2, $3)",
+                )
+                .bind(user_id)
+                .bind(time_zone)
+                .bind(super::models::OnboardingStatus::WelcomePending)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| AuthError::Unavailable)?;
                 sqlx::query(
                     "INSERT INTO email_identities (id, user_id, email_normalized, verified_at) \
                      VALUES ($1, $2, $3, now())",
@@ -389,7 +435,7 @@ impl AuthRepository for PostgresAuthRepository {
                     .await
                     .map_err(|_| AuthError::Unavailable)?;
                 }
-                user_id
+                (user_id, super::models::OnboardingStatus::WelcomePending)
             }
         };
 
@@ -420,7 +466,11 @@ impl AuthRepository for PostgresAuthRepository {
             .await
             .map_err(|_| AuthError::Unavailable)?;
         Ok(RedeemedMagicLink {
-            account: Account { id: user_id, email },
+            account: Account {
+                id: user_id,
+                email,
+                onboarding_status,
+            },
             session_id,
             refresh_expires_at: idle_expires_at,
         })

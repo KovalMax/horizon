@@ -2004,6 +2004,201 @@ select,
   color: var(--muted);
   font-size: 11px;
 }
+.first-signup-card {
+  width: min(calc(100% - 32px), 430px);
+  padding: clamp(20px, 6vw, 34px);
+  overflow-wrap: anywhere;
+}
+.first-signup-card form {
+  display: grid;
+  gap: 12px;
+}
+.first-signup-space {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.first-signup-space small {
+  display: block;
+}
+.planner-tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+}
+.planner-tour::backdrop {
+  background: color-mix(in srgb, var(--ink) 44%, transparent);
+}
+.planner-tour.has-spotlight::backdrop {
+  background: transparent;
+}
+.planner-tour-spotlight {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--radius);
+  outline: 2px solid var(--primary);
+  box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--ink) 44%, transparent);
+}
+.planner-tour-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 12px;
+  width: min(390px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.has-spotlight .planner-tour-card {
+  transform: none;
+}
+.planner-tour-card h2,
+.planner-tour-card p {
+  margin: 0;
+}
+.planner-tour-card h2 {
+  font-size: 20px;
+}
+.planner-tour-card h2:focus {
+  outline: none;
+}
+.planner-tour-top,
+.planner-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.planner-tour-top {
+  color: var(--primary);
+  font-weight: 700;
+}
+.planner-tour-progress {
+  display: flex;
+  gap: 4px;
+}
+.planner-tour-progress span {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+}
+.planner-tour-progress .is-filled {
+  background: var(--primary);
+}
+.setup-checklist {
+  width: min(510px, calc(100% - 24px));
+  max-height: calc(100% - 24px - env(safe-area-inset-bottom));
+  padding: clamp(14px, 4vw, 24px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.setup-checklist::backdrop {
+  background: color-mix(in srgb, var(--ink) 44%, transparent);
+}
+.setup-checklist h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.setup-checklist h2:focus {
+  outline: none;
+}
+.setup-checklist p {
+  margin: 8px 0;
+}
+.setup-checklist-items {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.setup-checklist-items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.setup-checklist-items li > div {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.setup-checklist-items small {
+  display: block;
+  color: var(--muted);
+}
+.setup-checklist-done {
+  color: var(--primary);
+  font-weight: 700;
+}
+.setup-checklist-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+.setup-checklist-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.setup-checklist-return {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 8;
+  display: flex;
+  max-width: calc(100% - 24px);
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+@media (max-width: 1023px) {
+  .planner-tour-card {
+    top: calc((100% - 72px - env(safe-area-inset-bottom)) / 2);
+    max-height: calc(100% - 104px - env(safe-area-inset-bottom));
+  }
+  .setup-checklist-return {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .setup-checklist {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-height: calc(100% - 24px);
+    margin: 0;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
 .account-summary {
   display: grid;
   gap: 4px;

@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { renderPageContent } from "./pages";
 import type { PlannerAppState } from "./usePlannerApp";
 import {
   AppLink,
   BottomBar,
+  Button,
   HorizonMark,
   Icon,
   SpaceGlyph,
@@ -10,6 +12,8 @@ import {
 import { PlannerOverlays } from "./components/PlannerOverlays";
 import { AuthScreen } from "../auth/AuthScreen";
 import type { AuthState } from "../auth/useAuth";
+import { PlannerTour } from "./PlannerTour";
+import { getSetupCount, SetupChecklist } from "./SetupChecklist";
 export function PlannerShell({
   appState,
   authState,
@@ -17,6 +21,10 @@ export function PlannerShell({
   appState: PlannerAppState;
   authState: AuthState;
 }) {
+  const [tourRequested, setTourRequested] = useState<boolean>();
+  const [checklist, setChecklist] = useState<"open" | "away" | null>(null);
+  const tourPending = authState.account?.onboarding_status === "tour_pending";
+  const showTour = tourRequested ?? tourPending;
   if (authState.restoring) {
     return (
       <main className="welcome-card auth-card" role="status">
@@ -42,6 +50,12 @@ export function PlannerShell({
     go,
     goSpace,
   } = appState;
+  const personalSpace = activeSpaces.find((item) => item.tone === "personal");
+  const { progress, activate } = appState.setupChecklist;
+  const openChecklist = () => {
+    activate();
+    setChecklist("open");
+  };
   if (path === "/welcome" || path === "/auth/complete") {
     return (
       <AuthScreen
@@ -177,7 +191,14 @@ export function PlannerShell({
 
   const content = renderPageContent(
     appState,
-    authState.account ? { email: authState.account.email, signOut } : null,
+    authState.account
+      ? {
+          email: authState.account.email,
+          signOut,
+          replayTour: () => setTourRequested(true),
+          openChecklist,
+        }
+      : null,
   );
 
   const isOverview = path === "/";
@@ -234,6 +255,59 @@ export function PlannerShell({
         />
       </div>
       <PlannerOverlays appState={appState} />
+      {checklist === "away" && !showTour && (
+        <div className="setup-checklist-return">
+          <Button variant="quiet" onClick={openChecklist}>
+            Setup checklist · {getSetupCount(progress)} of 4
+          </Button>
+          <Button
+            variant="quiet"
+            aria-label="Hide setup checklist"
+            onClick={() => {
+              setChecklist(null);
+              document
+                .querySelector<HTMLElement>(".main-content h1")
+                ?.focus({ preventScroll: true });
+            }}
+          >
+            <span aria-hidden="true">×</span>
+          </Button>
+        </div>
+      )}
+      {checklist === "open" && !showTour && (
+        <SetupChecklist
+          progress={progress}
+          hasPersonalSpace={!!personalSpace}
+          onClose={() => setChecklist(null)}
+          onAction={(action) => {
+            setChecklist("away");
+            if (action !== "space" && personalSpace) {
+              const section =
+                action === "event"
+                  ? "calendar"
+                  : action === "list"
+                    ? "tasks"
+                    : "places";
+              if (path !== `/spaces/${personalSpace.id}/${section}`)
+                goSpace(personalSpace.id, section);
+            }
+            setModal(action);
+          }}
+        />
+      )}
+      {showTour && (
+        <PlannerTour
+          path={path}
+          personalSpaceId={personalSpace?.id}
+          navigate={go}
+          saveCompletion={tourPending ? authState.finishTour : undefined}
+          onClose={() => setTourRequested(false)}
+          onFinish={() => {
+            setTourRequested(false);
+            openChecklist();
+          }}
+        />
+      )}
     </div>
   );
 }

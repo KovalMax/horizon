@@ -12,8 +12,43 @@ pub(super) const MAGIC_LINK_RESEND_COOLDOWN_SECONDS: i64 = 30;
 pub struct Account {
     pub id: Uuid,
     pub email: String,
+    pub onboarding_status: OnboardingStatus,
 }
 
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    sqlx::Type,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum OnboardingStatus {
+    WelcomePending,
+    TourPending,
+    Handled,
+}
+
+#[derive(Clone, Copy)]
+pub enum OnboardingStep {
+    Welcome,
+    Tour,
+}
+
+impl OnboardingStep {
+    pub(super) fn transition(self) -> (OnboardingStatus, OnboardingStatus) {
+        use OnboardingStatus::*;
+        match self {
+            Self::Welcome => (WelcomePending, TourPending),
+            Self::Tour => (TourPending, Handled),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenSet {
     pub access_token: String,

@@ -11,18 +11,22 @@ mod services;
 mod token_service;
 
 pub use controllers::{
-    current_account, redeem_magic_link, redeem_sign_in_code, refresh_token, request_magic_link,
-    revoke_current_session,
+    current_account, finish_tour, finish_welcome, redeem_magic_link, redeem_sign_in_code,
+    refresh_token, request_magic_link, revoke_current_session,
 };
 pub use email::{EmailSender, SmtpEmailSender};
 pub(crate) use email_domain::normalize_email;
 pub use email_domain::EmailDomainError;
 pub use factories::AuthSettings;
-pub use models::{AccessPrincipal, Account, AuthError, AuthenticatedSession, TokenSet};
+pub use models::{
+    AccessPrincipal, Account, AuthError, AuthenticatedSession, OnboardingStatus, OnboardingStep,
+    TokenSet,
+};
 pub use repositories::{AuthRepository, PostgresAuthRepository, SignInProof};
 pub use requests::{MagicLinkRequest, RedeemMagicLinkRequest, RedeemSignInCodeRequest};
 pub use responses::{
-    AccountResponse, AuthenticationResponse, MagicLinkAccepted, Problem, TokenPairResponse,
+    AccountResponse, AuthenticationResponse, MagicLinkAccepted, OnboardingResponse, Problem,
+    TokenPairResponse,
 };
 // Compatibility names preserve the public response vocabulary used by existing consumers.
 pub type AuthenticationResult = AuthenticationResponse;

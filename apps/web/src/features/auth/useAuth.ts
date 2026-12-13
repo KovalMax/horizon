@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { emailValidationMessage } from "../../shared/emailValidation";
 import {
   AuthApiError,
+  finishAccountOnboardingStep,
   getAuthTokens,
   getCurrentAccount,
   hasStoredRefreshToken,
@@ -67,6 +68,8 @@ export type AuthState = {
   signOut: () => Promise<boolean>;
   retrySession?: () => void;
   resetRequest: () => void;
+  finishWelcome?: () => Promise<void>;
+  finishTour?: () => Promise<void>;
 };
 
 export function useAuth(): AuthState {
@@ -315,6 +318,17 @@ export function useAuth(): AuthState {
     setError("");
   };
 
+  const finishOnboardingStep = async (step: "welcome" | "tour") => {
+    if (!account || !tokens) throw new AuthApiError(401);
+    const status = await finishAccountOnboardingStep(tokens.accessToken, step);
+    setAccount((current) =>
+      current?.id === account.id &&
+      current.onboarding_status === `${step}_pending`
+        ? { ...current, onboarding_status: status }
+        : current,
+    );
+  };
+
   return {
     account,
     offlineAccount,
@@ -330,5 +344,7 @@ export function useAuth(): AuthState {
     signOut,
     retrySession: () => setRestoreAttempt((attempt) => attempt + 1),
     resetRequest,
+    finishWelcome: () => finishOnboardingStep("welcome"),
+    finishTour: () => finishOnboardingStep("tour"),
   };
 }

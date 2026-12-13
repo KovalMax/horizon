@@ -160,6 +160,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .service(auth::refresh_token)
             .service(auth::revoke_current_session)
             .service(auth::current_account)
+            .service(auth::finish_welcome)
+            .service(auth::finish_tour)
             .service(notifications::list_notifications)
             .service(notifications::mark_notification_read)
             .service(notifications::mark_all_notifications_read)

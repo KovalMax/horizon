@@ -27,6 +27,73 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
+test("first signup restores a confirmed join request and reads its latest status", async () => {
+  const account = {
+    id: "welcome-join-account",
+    email: "welcome@example.test",
+    onboarding_status: "welcome_pending",
+  };
+  const linkId = "beadf740-4172-4e91-b1ac-e447ed836cd6";
+  const joinPath = `/api/join-links/${linkId}/requests`;
+  const request = { id: "join-request", status: "pending" };
+  let reopened = false;
+  window.history.replaceState({}, "", "/");
+  localStorage.setItem("horizon-refresh-token", "welcome-join-refresh");
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/api/auth/token/refresh")
+      return Response.json({
+        access_token: "welcome-access",
+        refresh_token: "welcome-join-refresh",
+      });
+    if (url === "/api/account/me") return Response.json(account);
+    if (url === "/api/health/ready") return new Response("", { status: 200 });
+    if (url === "/api/spaces")
+      return Response.json([
+        {
+          id: "personal",
+          kind: "personal",
+          name: "Personal",
+          role: "owner",
+          member_count: 1,
+        },
+      ]);
+    if (url === joinPath) return Response.json(request);
+    if (url === "/api/join-requests/current")
+      return Response.json([
+        { ...request, status: reopened ? "approved" : "pending" },
+      ]);
+    return Response.json([]);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const first = render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Join a Space" }),
+    );
+    fireEvent.change(screen.getByLabelText("Join link or code"), {
+      target: { value: linkId },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request to join" }));
+    await screen.findByText(
+      "Your request was sent. The Space Owner needs to approve it.",
+    );
+    first.unmount();
+    reopened = true;
+    render(<App />);
+    await screen.findByText("Your request was approved. You now have access.");
+    expect(
+      screen.queryByRole("button", { name: "Request to join" }),
+    ).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === joinPath),
+    ).toHaveLength(1);
+  } finally {
+    localStorage.removeItem("horizon-refresh-token");
+    sessionStorage.removeItem(`horizon-welcome-join.${account.id}`);
+  }
+});
+
 test("signed-in users list API Spaces and create a persisted shared Space", async () => {
   window.history.replaceState({}, "", "/auth/complete#token=one-time-secret");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});

@@ -68,6 +68,8 @@ async fn magic_link_authentication_creates_rotates_and_revokes_a_session() {
             .service(auth::refresh_token)
             .service(auth::revoke_current_session)
             .service(auth::current_account)
+            .service(auth::finish_welcome)
+            .service(auth::finish_tour)
             .service(spaces::list_spaces)
             .service(spaces::create_shared_space),
     )
@@ -152,6 +154,10 @@ async fn magic_link_authentication_creates_rotates_and_revokes_a_session() {
     );
     let authentication: AuthenticationResult = actix_test::read_body_json(response).await;
     assert_eq!(authentication.account.email, email);
+    assert_eq!(
+        authentication.account.onboarding_status,
+        auth::OnboardingStatus::WelcomePending
+    );
     let time_zone = sqlx::query_scalar::<_, String>("SELECT time_zone FROM users WHERE id = $1")
         .bind(authentication.account.id)
         .fetch_one(&pool)
@@ -254,6 +260,34 @@ async fn magic_link_authentication_creates_rotates_and_revokes_a_session() {
         .to_request();
     let response = actix_test::call_service(&app, current_account).await;
     assert_eq!(response.status(), StatusCode::OK);
+    let account: auth::AccountResponse = actix_test::read_body_json(response).await;
+    assert_eq!(
+        account.onboarding_status,
+        auth::OnboardingStatus::WelcomePending
+    );
+
+    let finish_path = "/account/me/onboarding/welcome";
+    let anonymous = actix_test::TestRequest::put().uri(finish_path).to_request();
+    assert_eq!(
+        actix_test::call_service(&app, anonymous).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for _ in 0..2 {
+        let finish = actix_test::TestRequest::put()
+            .uri(finish_path)
+            .insert_header((
+                AUTHORIZATION,
+                format!("Bearer {}", authentication.tokens.access_token),
+            ))
+            .to_request();
+        let response = actix_test::call_service(&app, finish).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: auth::OnboardingResponse = actix_test::read_body_json(response).await;
+        assert_eq!(
+            response.onboarding_status,
+            auth::OnboardingStatus::TourPending
+        );
+    }
 
     let list_spaces = actix_test::TestRequest::get()
         .uri("/spaces")
@@ -343,6 +377,36 @@ async fn magic_link_authentication_creates_rotates_and_revokes_a_session() {
     assert_eq!(response.status(), StatusCode::OK);
     let second_session: AuthenticationResult = actix_test::read_body_json(response).await;
     assert_eq!(second_session.account.id, authentication.account.id);
+    assert_eq!(
+        second_session.account.onboarding_status,
+        auth::OnboardingStatus::TourPending
+    );
+    for path in [
+        "/account/me/onboarding/tour",
+        "/account/me/onboarding/tour",
+        "/account/me/onboarding/welcome",
+    ] {
+        let advance = actix_test::TestRequest::put()
+            .uri(path)
+            .insert_header((
+                AUTHORIZATION,
+                format!("Bearer {}", second_session.tokens.access_token),
+            ))
+            .to_request();
+        let response = actix_test::call_service(&app, advance).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: auth::OnboardingResponse = actix_test::read_body_json(response).await;
+        assert_eq!(response.onboarding_status, auth::OnboardingStatus::Handled);
+    }
+    let account = actix_test::TestRequest::get()
+        .uri("/account/me")
+        .insert_header((
+            AUTHORIZATION,
+            format!("Bearer {}", second_session.tokens.access_token),
+        ))
+        .to_request();
+    let account: auth::AccountResponse = actix_test::call_and_read_body_json(&app, account).await;
+    assert_eq!(account.onboarding_status, auth::OnboardingStatus::Handled);
 
     let replay_refresh = actix_test::TestRequest::post()
         .uri("/auth/token/refresh")

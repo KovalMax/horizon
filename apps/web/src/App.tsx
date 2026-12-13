@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AuthScreen } from "./features/auth/AuthScreen";
 import { useAuth } from "./features/auth/useAuth";
 import type { AuthState } from "./features/auth/useAuth";
@@ -7,6 +7,11 @@ import { usePlannerApp } from "./features/planner/usePlannerApp";
 import { authDebug } from "./features/auth/authDebug";
 import type { ServiceReadiness } from "./shared/api/health";
 import { OfflineAwarePlanner } from "./features/planner/OfflineAwarePlanner";
+import { FirstSignupWelcome } from "./features/planner/FirstSignupWelcome";
+import {
+  clearWelcomeRecovery,
+  readWelcomeDestination,
+} from "./features/planner/welcomeRecovery";
 import {
   listMySpaceJoinRequests,
   requestSpaceJoin,
@@ -93,7 +98,43 @@ function AuthenticatedPlanner({
     authState.account,
     readiness,
   );
-  return <PlannerShell appState={appState} authState={authState} />;
+  const account = authState.account;
+  const canRecover =
+    account &&
+    appState.path !== "/auth/complete" &&
+    (account.onboarding_status === "tour_pending" ||
+      account.onboarding_status === "handled");
+  const destination = canRecover ? readWelcomeDestination(account.id) : null;
+  const { go, path } = appState;
+  useLayoutEffect(() => {
+    if (!account || !destination) return;
+    if (window.location.pathname + window.location.search !== destination)
+      go(destination);
+    clearWelcomeRecovery(account.id);
+  }, [account, destination, go]);
+  if (destination && path !== destination) return null;
+  if (
+    appState.path !== "/auth/complete" &&
+    authState.account?.onboarding_status === "welcome_pending" &&
+    authState.finishWelcome
+  ) {
+    return (
+      <FirstSignupWelcome
+        key={authState.account.id}
+        account={authState.account}
+        state={appState}
+        finishWelcome={authState.finishWelcome}
+        signOut={authState.signOut}
+      />
+    );
+  }
+  return (
+    <PlannerShell
+      key={authState.account?.id}
+      appState={appState}
+      authState={authState}
+    />
+  );
 }
 
 export function App() {
@@ -138,7 +179,11 @@ export function App() {
     <OfflineAwarePlanner
       authState={authState}
       renderAuthenticated={(readiness) => (
-        <AuthenticatedPlanner authState={authState} readiness={readiness} />
+        <AuthenticatedPlanner
+          key={authState.account?.id}
+          authState={authState}
+          readiness={readiness}
+        />
       )}
       renderUnauthenticated={() => <UnauthenticatedApp authState={authState} />}
     />

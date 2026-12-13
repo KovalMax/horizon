@@ -7,6 +7,7 @@ export type PageHelpers = {
     title: string,
     description?: string,
     action?: ReactNode,
+    tourAnchor?: string,
   ) => ReactNode;
   taskRow: (task: TaskItem, withSpace?: boolean) => ReactNode;
   eventRow: (event: EventItem, withSpace?: boolean) => ReactNode;

@@ -20,13 +20,15 @@ export function PageHeader({
   title,
   description,
   action,
+  tourAnchor,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  tourAnchor?: string;
 }) {
   return (
-    <header className="page-header">
+    <header className="page-header" data-tour={tourAnchor}>
       <div>
         <h1 tabIndex={-1}>{title}</h1>
         {description && <p>{description}</p>}

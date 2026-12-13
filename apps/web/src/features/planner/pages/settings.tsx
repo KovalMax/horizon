@@ -47,7 +47,12 @@ export function SettingsPage({
 }: {
   state: PlannerAppState;
   helpers: PageHelpers;
-  account: { email: string; signOut: () => void } | null;
+  account: {
+    email: string;
+    signOut: () => void;
+    replayTour?: () => void;
+    openChecklist?: () => void;
+  } | null;
 }) {
   const {
     reminderTime,
@@ -338,6 +343,25 @@ export function SettingsPage({
       {(import.meta.env.PROD ||
         import.meta.env.VITE_ENABLE_LOCAL_PUSH === "true") &&
         "serviceWorker" in navigator && <AppUpdateSettings />}
+      {account?.replayTour && (
+        <section className="list-card">
+          <h2>Getting started</h2>
+          <p>
+            Take another look at Spaces, Calendar, To-dos, Saved places, and
+            Notifications.
+          </p>
+          <div className="setup-checklist-settings-actions">
+            <Button variant="outline" onClick={account.replayTour}>
+              Replay the tour
+            </Button>
+            {account.openChecklist && (
+              <Button variant="quiet" onClick={account.openChecklist}>
+                Open setup checklist
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
       {account && (
         <section
           className="list-card settings-account"

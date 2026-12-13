@@ -412,13 +412,21 @@ test("the installable app launches cached To-dos offline", async ({ page }) => {
   try {
     await page.goto("/settings");
     await expect(
-      page.getByRole("heading", { name: "Offline To-dos" }),
+      page.getByRole("heading", { name: "Offline planner" }),
     ).toBeVisible();
-    await expect(
-      page.getByText(
-        /Downloaded To-dos are kept on this device until you sign out or clear this browser’s storage/,
-      ),
-    ).toBeVisible();
+    const connection = page.getByLabel("Offline connection details");
+    const details = page.getByText(
+      /Downloaded plans stay on this device until you sign out/,
+    );
+    await connection.click();
+    await expect(details).toBeVisible();
+    await page.getByRole("button", { name: "Check connection" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(connection).toBeFocused();
+    await connection.click();
+    await page.getByRole("heading", { name: "Offline planner" }).click();
+    await expect(details).toBeHidden();
     await expect(page.getByRole("heading", { name: "Settings" })).toHaveCount(
       0,
     );
@@ -463,6 +471,13 @@ test("queues a Task completion offline and syncs it after reconnecting", async (
 }) => {
   await signIn(page, fixtureEmail());
   await createSpace(page, "Offline plans");
+  await page.getByRole("button", { name: "New event", exact: true }).click();
+  const eventEditor = page.getByRole("dialog", { name: "New event" });
+  await eventEditor
+    .getByRole("textbox", { name: "Title" })
+    .fill("Offline event");
+  await eventEditor.getByRole("button", { name: "Add event" }).click();
+  await expect(eventEditor).toBeHidden();
   await page.getByRole("link", { name: "To-dos", exact: true }).click();
   await createList(page, "Offline list");
   await page.getByRole("button", { name: "New Task", exact: true }).click();
@@ -491,7 +506,13 @@ test("queues a Task completion offline and syncs it after reconnecting", async (
             resolve(
               Boolean(
                 request.result?.some(
-                  (snapshot: { tasks: { title: string; done: boolean }[] }) =>
+                  (snapshot: {
+                    calendar?: { events: { title: string }[] };
+                    tasks: { title: string; done: boolean }[];
+                  }) =>
+                    snapshot.calendar?.events.some(
+                      (event) => event.title === "Offline event",
+                    ) &&
                     snapshot.tasks.some(
                       (task) =>
                         task.title === "Offline Task" && task.done === done,
@@ -509,18 +530,32 @@ test("queues a Task completion offline and syncs it after reconnecting", async (
       });
     }, done);
   await waitForDownloadedTask(false);
+  const calendarDownload = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/events" && response.ok(),
+  );
+  await page.reload();
+  await calendarDownload;
   const readiness = "**/api/health/ready";
   await page.route(readiness, (route) => route.fulfill({ status: 503 }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(
-    page.getByRole("heading", { name: "Offline To-dos" }),
+    page.getByRole("heading", { name: "Offline planner" }),
   ).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
   await page.context().setOffline(true);
   try {
     await expect(
-      page.getByRole("heading", { name: "Offline To-dos" }),
+      page.getByRole("heading", { name: "Offline planner" }),
     ).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const spaces = page.getByRole("combobox", { name: "Switch Space" });
+    const calendar = page.getByRole("region", { name: "Calendar" });
+    await expect(calendar.getByText("Offline event")).toBeVisible();
+    await spaces.selectOption({ label: "Personal" });
+    await expect(calendar.getByText("Offline event")).toHaveCount(0);
+    await spaces.selectOption({ label: "All Spaces" });
+    await expect(calendar.getByText("Offline event")).toBeVisible();
     await page.getByRole("button", { name: "Complete Offline Task" }).click();
     await expect(
       page.getByText("Saved on this device, pending sync"),
@@ -533,11 +568,27 @@ test("queues a Task completion offline and syncs it after reconnecting", async (
     ).toBeVisible();
     await page.reload();
     await expect(
-      page.getByRole("heading", { name: "Offline To-dos" }),
+      page.getByRole("heading", { name: "Offline planner" }),
     ).toBeVisible();
+    await expect(calendar.getByText("Offline event")).toBeVisible();
     await expect(
       page.getByText("Saved on this device, pending sync"),
     ).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 720 });
+    await spaces.selectOption({ label: "Personal" });
+    const pending = page.getByRole("region", { name: "Pending Task changes" });
+    await expect(pending.getByText("Offline Task")).toBeVisible();
+    await pending
+      .getByRole("button", { name: "Review pending change" })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Discard change" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+    await page.getByRole("button", { name: "Keep change" }).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
   } finally {
     await page.unroute(readiness);
     await page.context().setOffline(false);

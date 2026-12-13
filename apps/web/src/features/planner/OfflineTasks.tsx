@@ -18,7 +18,25 @@ import {
   syncTaskCompletions,
   type TaskSyncResult,
 } from "./syncTaskCompletions";
-import { Icon } from "../../shared/ui";
+import { Button, Icon, SpaceGlyph, SpacePill } from "../../shared/ui";
+import { PageHeader, TaskCompletionButton } from "./components/TimelineRows";
+import type { EventItem } from "./domain";
+import "./offlinePlanner.css";
+
+function eventSchedule(event: EventItem) {
+  if (event.allDay && event.startDate) {
+    const date = new Date(`${event.startDate}T12:00:00`);
+    return `${date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · All day`;
+  }
+  if (!event.startsAt) return event.time;
+  return new Date(event.startsAt).toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 export function OfflineTasks({
   account,
@@ -41,7 +59,34 @@ export function OfflineTasks({
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState<number | null>(null);
   const [conflict, setConflict] = useState<TaskSyncResult["conflict"]>();
+  const [selectedSpaceId, setSelectedSpaceId] = useState(
+    () => window.location.pathname.match(/^\/spaces\/([^/]+)/)?.[1] ?? "",
+  );
   const active = useRef(true);
+  const connectionDetails = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function dismissOutside(event: PointerEvent) {
+      const details = connectionDetails.current;
+      if (details?.open && !event.composedPath().includes(details))
+        details.open = false;
+    }
+
+    function dismissOnEscape(event: KeyboardEvent) {
+      const details = connectionDetails.current;
+      if (event.key !== "Escape" || !details?.open) return;
+      event.preventDefault();
+      details.open = false;
+      details.querySelector("summary")?.focus();
+    }
+
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, []);
 
   async function load() {
     try {
@@ -212,20 +257,25 @@ export function OfflineTasks({
           </span>
         )}
         {discard === command.sequence ? (
-          <span>
+          <div className="offline-review">
             Discard this unsynced change?
-            <button
-              disabled={busy}
-              onClick={() => void discardChange(command.sequence)}
-            >
-              Discard change
-            </button>
-            <button onClick={() => setDiscard(null)}>Keep change</button>
-          </span>
+            <div className="offline-actions">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => void discardChange(command.sequence)}
+              >
+                Discard change
+              </Button>
+              <Button variant="quiet" onClick={() => setDiscard(null)}>
+                Keep change
+              </Button>
+            </div>
+          </div>
         ) : (
-          <button onClick={() => setDiscard(command.sequence)}>
+          <Button variant="quiet" onClick={() => setDiscard(command.sequence)}>
             Review pending change
-          </button>
+          </Button>
         )}
       </>
     );
@@ -234,108 +284,254 @@ export function OfflineTasks({
   const orderedSnapshots = [...snapshots].sort(
     (left, right) => left.spaceOrder - right.spaceOrder,
   );
+  const selected = orderedSnapshots.find(
+    (item) => item.spaceId === selectedSpaceId,
+  );
+  const visible = selected ? [selected] : orderedSnapshots;
+  const events = visible
+    .flatMap((saved) =>
+      (saved.calendar?.events ?? []).map((event) => ({
+        event,
+        space: saved.space,
+      })),
+    )
+    .sort((left, right) =>
+      (left.event.startsAt ?? "").localeCompare(right.event.startsAt ?? ""),
+    );
+  const hasTasks = visible.some((saved) => saved.tasks.length > 0);
+  const hasCalendarDownload = visible.some((saved) => saved.calendar);
+  const visibleTaskIds = new Set(
+    storageUnavailable
+      ? []
+      : visible.flatMap((saved) => saved.tasks.map((task) => task.id)),
+  );
+  const otherPending = pending.filter(
+    (command) => !visibleTaskIds.has(command.taskId),
+  );
 
   return (
-    <main className="main-content">
-      <h1>Offline To-dos</h1>
-      <p role="status">
-        {online
-          ? "Connection restored. Review any pending changes before returning to the planner."
-          : "Horizon can’t connect right now. Only Task completion can be changed here."}{" "}
-        Cached Space access may be out of date.
-      </p>
-      <p>
-        Downloaded To-dos are kept on this device until you sign out or clear
-        this browser’s storage. Someone with access to this browser profile may
-        be able to view them. Cached Space access can be out of date.
-      </p>
-      {orderedSnapshots.map((saved) => (
-        <p key={saved.spaceId}>
-          {saved.space.name} · Last downloaded:{" "}
-          {new Date(saved.savedAt).toLocaleString()}
-          {(saved.tasksNextOffset !== null || saved.listsNextOffset !== null) &&
-            " · Only the downloaded page is available; more To-dos may be missing."}
+    <main className="main-content offline-planner">
+      <PageHeader
+        title="Offline planner"
+        action={
+          <details className="offline-connection" ref={connectionDetails}>
+            <summary
+              aria-label={
+                online ? "Connection restored" : "Offline connection details"
+              }
+            >
+              <Icon name={online ? "check" : "wifi"} size={20} />
+            </summary>
+            <div className="offline-connection-panel">
+              <strong>
+                {online ? "Connection restored" : "You’re offline"}
+              </strong>
+              <p>
+                Downloaded plans stay on this device until you sign out or clear
+                browser storage. Anyone using this browser profile may be able
+                to see them. Space access may have changed.
+              </p>
+              {!online && (
+                <Button variant="outline" onClick={onCheckConnection}>
+                  Check connection
+                </Button>
+              )}
+            </div>
+          </details>
+        }
+      />
+      {snapshots.length > 0 && (
+        <label className="offline-space">
+          <SpaceGlyph space={selected?.space} />
+          <select
+            aria-label="Switch Space"
+            value={selected?.spaceId ?? ""}
+            onChange={(event) => setSelectedSpaceId(event.target.value)}
+          >
+            <option value="">All Spaces</option>
+            {orderedSnapshots.map(({ space }) => (
+              <option key={space.id} value={space.id}>
+                {space.name}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron-down" size={16} />
+        </label>
+      )}
+      {message && (
+        <p className="offline-status" role="status">
+          {message}
         </p>
-      ))}
-      {message && <p role="alert">{message}</p>}
+      )}
       {auth.error && <p role="alert">{auth.error}</p>}
-      {loading && <p>Loading saved To-dos…</p>}
+      {loading && <p role="status">Loading downloaded plans…</p>}
       {!loading && !storageUnavailable && snapshots.length === 0 && (
-        <p>
-          No To-dos are saved for offline use on this device. Reconnect and open
-          the planner to download them before going offline.
+        <p className="offline-empty">
+          No plans downloaded yet. Open the planner while connected to save them
+          for later.
         </p>
       )}
-      {!loading && storageUnavailable && (
-        <p>
-          Browser storage could not be read; it may be unavailable, full, or
-          cleared. Reconnect and open the planner to download To-dos again.
-          Check this browser’s storage settings and available device space. If
-          the problem continues, try another browser or device.
-        </p>
+      {visible.length > 0 && !storageUnavailable && (
+        <div className="offline-sections">
+          <section
+            className="offline-card"
+            aria-labelledby="offline-calendar-title"
+          >
+            <h2 id="offline-calendar-title">
+              <Icon name="calendar" /> Calendar
+            </h2>
+            {events.length === 0 && (
+              <p className="offline-empty">
+                {hasCalendarDownload
+                  ? "No events in the downloaded Calendar."
+                  : "Calendar hasn’t been downloaded. Open the planner while connected."}
+              </p>
+            )}
+            {events.map(({ event, space }) => (
+              <div
+                className="offline-item"
+                key={event.occurrenceId ?? event.id}
+              >
+                <strong>{event.title}</strong>
+                <div className="offline-meta">
+                  <span>
+                    {eventSchedule(event)}
+                    {event.place && ` · ${event.place}`}
+                  </span>
+                  {!selected && <SpacePill space={space} />}
+                </div>
+              </div>
+            ))}
+            {visible.some(
+              (saved) => saved.calendar && saved.calendar.nextOffset !== null,
+            ) && (
+              <p className="offline-empty">
+                More Calendar events are available online.
+              </p>
+            )}
+          </section>
+          <section
+            className="offline-card"
+            aria-labelledby="offline-tasks-title"
+          >
+            <h2 id="offline-tasks-title">
+              <Icon name="list" /> To-dos
+            </h2>
+            {!hasTasks && <p className="offline-empty">No Tasks downloaded.</p>}
+            {visible.flatMap((saved) =>
+              saved.tasks.map((task) => {
+                const command = pending.find((item) => item.taskId === task.id);
+                const done = command?.done ?? task.done;
+                return (
+                  <div className="offline-item" key={task.id}>
+                    <div className="offline-task">
+                      {saved.space.role === "Viewer" ? (
+                        <span
+                          className={`check-circle offline-task-indicator ${done ? "checked" : ""}`}
+                          role="img"
+                          aria-label={done ? "Completed Task" : "Open Task"}
+                        >
+                          {done && <Icon name="check" size={15} />}
+                        </span>
+                      ) : (
+                        <TaskCompletionButton
+                          title={task.title}
+                          done={done}
+                          disabled={
+                            online ||
+                            busy ||
+                            !!command ||
+                            task.revision === undefined
+                          }
+                          onToggle={() => void queue(task.id)}
+                        />
+                      )}
+                      <div>
+                        <strong
+                          className={done ? "offline-completed" : undefined}
+                        >
+                          {task.title}
+                        </strong>
+                        <div className="offline-meta">
+                          <span>{task.list}</span>
+                          {!selected && <SpacePill space={saved.space} />}
+                        </div>
+                      </div>
+                    </div>
+                    {command && (
+                      <div className="offline-pending">
+                        <span className="offline-meta">
+                          <Icon name="clock" size={14} /> Saved on this device,
+                          pending sync
+                        </span>
+                        {reviewPendingChange(command)}
+                      </div>
+                    )}
+                  </div>
+                );
+              }),
+            )}
+            {visible.some(
+              (saved) =>
+                saved.tasksNextOffset !== null ||
+                saved.listsNextOffset !== null,
+            ) && (
+              <p className="offline-empty">More To-dos are available online.</p>
+            )}
+          </section>
+        </div>
       )}
-      {orderedSnapshots.map((saved) => (
-        <section key={saved.spaceId}>
-          <h2>{saved.space.name}</h2>
-          {saved.tasks.map((task) => {
-            const command = pending.find((item) => item.taskId === task.id);
-            const done = command?.done ?? task.done;
+      {otherPending.length > 0 && (
+        <section
+          className="offline-card"
+          aria-labelledby="offline-pending-title"
+        >
+          <h2 id="offline-pending-title">Pending Task changes</h2>
+          {otherPending.map((command) => {
+            const saved = snapshots.find(
+              (item) => item.spaceId === command.spaceId,
+            );
+            const task = saved?.tasks.find(
+              (item) => item.id === command.taskId,
+            );
             return (
-              <div className="task-row" key={task.id}>
-                <button
-                  className={`check-circle ${done ? "checked" : ""}`}
-                  aria-label={
-                    done ? `Mark ${task.title} open` : `Complete ${task.title}`
-                  }
-                  disabled={
-                    online ||
-                    busy ||
-                    !!command ||
-                    saved.space.role === "Viewer" ||
-                    task.revision === undefined
-                  }
-                  onClick={() => void queue(task.id)}
-                >
-                  {done ? <Icon name="check" size={15} /> : null}
-                </button>
-                <span>
-                  {task.title} · {task.list}
-                </span>
-                {command && <span>Saved on this device, pending sync</span>}
-                {command && reviewPendingChange(command)}
+              <div className="offline-item" key={command.sequence}>
+                <strong>
+                  {task?.title ?? "Task not in the downloaded page"}
+                </strong>
+                {saved && (
+                  <div className="offline-meta">
+                    <SpacePill space={saved.space} />
+                  </div>
+                )}
+                <div className="offline-pending">
+                  {reviewPendingChange(command)}
+                </div>
               </div>
             );
           })}
         </section>
-      ))}
-      {pending
-        .filter(
-          (command) =>
-            !snapshots.some((saved) =>
-              saved.tasks.some((task) => task.id === command.taskId),
-            ),
-        )
-        .map((command) => (
-          <section key={command.sequence}>
-            <p>A pending Task is not in the downloaded page.</p>
-            {reviewPendingChange(command)}
-          </section>
-        ))}
-      {online && auth.account && pending.length > 0 && !conflict && (
-        <button disabled={busy} onClick={() => void sync()}>
-          Retry sync
-        </button>
       )}
-      {!online && <button onClick={onCheckConnection}>Check connection</button>}
-      {online && !auth.account && (
-        <button onClick={auth.retrySession}>Retry session</button>
-      )}
-      {online && pending.length === 0 && auth.account && auth.tokens && (
-        <button onClick={onSynchronized}>Return to planner</button>
-      )}
-      <button disabled={busy} onClick={() => void auth.signOut()}>
-        Sign out
-      </button>
+      <footer className="offline-actions">
+        {online && auth.account && pending.length > 0 && !conflict && (
+          <Button disabled={busy} onClick={() => void sync()}>
+            Retry sync
+          </Button>
+        )}
+        {online && !auth.account && (
+          <Button onClick={auth.retrySession}>Retry session</Button>
+        )}
+        {online && pending.length === 0 && auth.account && auth.tokens && (
+          <Button onClick={onSynchronized}>Return to planner</Button>
+        )}
+        <Button
+          variant="quiet"
+          disabled={busy}
+          onClick={() => void auth.signOut()}
+        >
+          Sign out
+        </Button>
+      </footer>
     </main>
   );
 }

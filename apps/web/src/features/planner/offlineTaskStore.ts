@@ -1,17 +1,20 @@
-import type { Space, TaskItem } from "./domain";
+import type { EventItem, Space, TaskItem } from "./domain";
 import type { ApiTaskList } from "./todosApi";
+
+type CalendarDownload = { events: EventItem[]; nextOffset: number | null };
 
 /** A downloaded snapshot for one account and one Space. */
 export type OfflineTaskSnapshot = {
   accountId: string;
   spaceId: string;
   spaceOrder: number;
-  savedAt: string;
+  savedAt?: string;
   space: Space;
   tasks: TaskItem[];
   lists: ApiTaskList[];
   tasksNextOffset: number | null;
   listsNextOffset: number | null;
+  calendar?: CalendarDownload;
 };
 
 /** Only data already returned by the API; never include authentication tokens. */
@@ -141,8 +144,11 @@ async function transact<T>(
   });
 }
 
-export function saveTaskSnapshots(
-  download: OfflinePlannerDownload,
+export function savePlannerSnapshots(
+  download: Pick<OfflinePlannerDownload, "accountId" | "spaces" | "savedAt"> & {
+    todos?: Omit<OfflinePlannerDownload, "accountId" | "spaces" | "savedAt">;
+    calendar?: CalendarDownload;
+  },
 ): Promise<void> {
   return transact([snapshots], "readwrite", (transaction) => {
     const store = transaction.objectStore(snapshots);
@@ -158,17 +164,38 @@ export function saveTaskSnapshots(
       item.continue();
     };
     for (const [spaceOrder, space] of download.spaces.entries()) {
-      store.put({
-        accountId: download.accountId,
-        spaceId: space.id,
-        spaceOrder,
-        savedAt: download.savedAt,
-        space,
-        tasks: download.tasks.filter((task) => task.space === space.id),
-        lists: download.lists.filter((list) => list.space_id === space.id),
-        tasksNextOffset: download.tasksNextOffset,
-        listsNextOffset: download.listsNextOffset,
-      } satisfies OfflineTaskSnapshot);
+      const request = store.get([download.accountId, space.id]);
+      request.onsuccess = () => {
+        const previous = request.result as OfflineTaskSnapshot | undefined;
+        const { todos, calendar } = download;
+        store.put({
+          accountId: download.accountId,
+          spaceId: space.id,
+          spaceOrder,
+          savedAt: todos ? download.savedAt : previous?.savedAt,
+          space,
+          tasks: todos
+            ? todos.tasks.filter((task) => task.space === space.id)
+            : (previous?.tasks ?? []),
+          lists: todos
+            ? todos.lists.filter((list) => list.space_id === space.id)
+            : (previous?.lists ?? []),
+          tasksNextOffset: todos
+            ? todos.tasksNextOffset
+            : (previous?.tasksNextOffset ?? null),
+          listsNextOffset: todos
+            ? todos.listsNextOffset
+            : (previous?.listsNextOffset ?? null),
+          calendar: calendar
+            ? {
+                events: calendar.events.filter(
+                  (event) => event.space === space.id,
+                ),
+                nextOffset: calendar.nextOffset,
+              }
+            : previous?.calendar,
+        } satisfies OfflineTaskSnapshot);
+      };
     }
   });
 }

@@ -36,6 +36,29 @@ export function PageHeader({
   );
 }
 
+export function TaskCompletionButton({
+  title,
+  done,
+  disabled,
+  onToggle,
+}: {
+  title: string;
+  done?: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      className={`check-circle ${done ? "checked" : ""}`}
+      aria-label={done ? `Mark ${title} open` : `Complete ${title}`}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      {done && <Icon name="check" size={15} />}
+    </button>
+  );
+}
+
 export function TaskRow({
   task,
   withSpace = false,
@@ -57,16 +80,12 @@ export function TaskRow({
   );
   return (
     <div className="task-row" key={task.id}>
-      <button
-        className={`check-circle ${task.done ? "checked" : ""}`}
-        aria-label={
-          task.done ? `Mark ${task.title} open` : `Complete ${task.title}`
-        }
+      <TaskCompletionButton
+        title={task.title}
+        done={task.done}
         disabled={!canToggle}
-        onClick={() => onToggle(task.id)}
-      >
-        {task.done && <Icon name="check" size={15} />}
-      </button>
+        onToggle={() => onToggle(task.id)}
+      />
       <button
         className={`task-name ${task.done ? "completed" : ""}`}
         onClick={() => onSelect(task)}

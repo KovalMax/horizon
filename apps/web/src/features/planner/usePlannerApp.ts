@@ -47,7 +47,7 @@ import {
 } from "./usePlannerCollections";
 import { useNotifications } from "./useNotifications";
 import { useSpaceMembership } from "./useSpaceMembership";
-import { listTaskCompletions, saveTaskSnapshots } from "./offlineTaskStore";
+import { listTaskCompletions, savePlannerSnapshots } from "./offlineTaskStore";
 import {
   rememberOfflineAccount,
   withOfflineAccountLock,
@@ -257,6 +257,7 @@ export function usePlannerApp(
     (path.startsWith("/spaces/") && routeSection === "calendar");
   const showTasks =
     showOverview || (path.startsWith("/spaces/") && routeSection === "tasks");
+  const loadCalendar = showCalendar || showTasks;
   const showToast = (message: string) => setToast(message);
   const {
     reminderTime,
@@ -297,7 +298,7 @@ export function usePlannerApp(
     loadingMoreEvents,
     setLoadingMoreEvents,
     overviewPreview,
-  } = useCalendarCollection(accessToken, showCalendar, showOverview);
+  } = useCalendarCollection(accessToken, loadCalendar, showOverview);
   const {
     tasks,
     setTasks,
@@ -322,7 +323,10 @@ export function usePlannerApp(
   } = useTaskCollection(accessToken, showTasks);
 
   useEffect(() => {
-    if (!account || tasksStatus !== "ready" || spacesStatus !== "ready") return;
+    const todosReady = showTasks && tasksStatus === "ready";
+    const calendarReady = loadCalendar && eventsStatus === "ready";
+    if (!account || spacesStatus !== "ready" || (!todosReady && !calendarReady))
+      return;
     let active = true;
     void (async () => {
       try {
@@ -334,14 +338,21 @@ export function usePlannerApp(
             !hasCurrentStoredSession(account.id)
           )
             return;
-          await saveTaskSnapshots({
+          await savePlannerSnapshots({
             accountId: account.id,
             savedAt: new Date().toISOString(),
             spaces: serverSpaces,
-            tasks,
-            lists: Object.values(serverTaskLists).flat(),
-            tasksNextOffset,
-            listsNextOffset,
+            todos: todosReady
+              ? {
+                  tasks,
+                  lists: Object.values(serverTaskLists).flat(),
+                  tasksNextOffset,
+                  listsNextOffset,
+                }
+              : undefined,
+            calendar: calendarReady
+              ? { events, nextOffset: eventsNextOffset }
+              : undefined,
           });
           if (active) await rememberOfflineAccount(account);
         });
@@ -355,7 +366,12 @@ export function usePlannerApp(
   }, [
     account?.id,
     accessToken,
+    showTasks,
+    loadCalendar,
     tasksStatus,
+    eventsStatus,
+    events,
+    eventsNextOffset,
     spacesStatus,
     tasks,
     serverSpaces,

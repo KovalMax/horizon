@@ -73,10 +73,6 @@ test("offline Task storage isolates accounts and durably orders commands", async
           icon: "person",
         },
       ],
-      tasks: [],
-      lists: [],
-      tasksNextOffset: 1,
-      listsNextOffset: null,
     };
     const command = {
       accountId: "account-a",
@@ -87,7 +83,24 @@ test("offline Task storage isolates accounts and durably orders commands", async
       done: true,
       createdAt: "2026-11-27T12:00:00Z",
     };
-    await store.saveTaskSnapshots(snapshot);
+    await store.savePlannerSnapshots({
+      ...snapshot,
+      calendar: {
+        events: [
+          { id: "event-a", space: "space-a", title: "Offline event", day: 0 },
+        ],
+        nextOffset: null,
+      },
+    });
+    await store.savePlannerSnapshots({
+      ...snapshot,
+      todos: {
+        tasks: [],
+        lists: [],
+        tasksNextOffset: 1,
+        listsNextOffset: null,
+      },
+    });
     const migrated = await store.readTaskSnapshots("legacy-account");
     await store.enqueueTaskCompletion(command);
     await store.enqueueTaskCompletion({
@@ -130,6 +143,14 @@ test("offline Task storage isolates accounts and durably orders commands", async
   expect(result.aAfterOtherAccountRemoval).toBe(2);
   expect(result.migrated).toHaveLength(1);
   expect(result.migrated[0].spaceId).toBe("legacy-space");
+  expect(
+    result.saved.find((item: { spaceId: string }) => item.spaceId === "space-a")
+      .calendar.events,
+  ).toEqual([expect.objectContaining({ title: "Offline event" })]);
+  expect(
+    result.saved.find((item: { spaceId: string }) => item.spaceId === "space-b")
+      .calendar.events,
+  ).toEqual([]);
   expect(
     result.saved
       .sort(

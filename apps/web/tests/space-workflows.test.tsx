@@ -313,7 +313,7 @@ test("signed-in Owners can edit/delete Tasks and confirm cascading List deletion
   networkAvailable = false;
   fireEvent(window, new Event("offline"));
   expect(
-    await screen.findByRole("heading", { name: "Offline To-dos" }),
+    await screen.findByRole("heading", { name: "Offline planner" }),
   ).toBeTruthy();
   networkAvailable = true;
   online.mockReturnValue(true);

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { NotificationItem } from "../notificationsApi";
 import type { PlannerAppState, PageHelpers } from "./context";
 import { Button, Icon } from "../../../shared/ui";
@@ -22,14 +23,21 @@ function formatTime(value: string): string {
 
 function NotificationRow({
   item,
-  state,
+  open,
+  toggleRead,
+  cancelFocusRestore,
 }: {
   item: NotificationItem;
-  state: PlannerAppState;
+  open: (item: NotificationItem) => void;
+  toggleRead: (item: NotificationItem, trigger: HTMLButtonElement) => void;
+  cancelFocusRestore: (target: EventTarget) => void;
 }) {
   const isUnread = item.read_at === null;
   return (
-    <article className={`notification-item ${isUnread ? "unread" : ""}`}>
+    <article
+      className={`notification-item ${isUnread ? "unread" : ""}`}
+      onBlur={(event) => cancelFocusRestore(event.target)}
+    >
       <span className="notification-icon" aria-hidden="true">
         <Icon name={notificationIcon(item.event_type)} />
       </span>
@@ -39,10 +47,7 @@ function NotificationRow({
         <small>{item.space_name}</small>
         <time dateTime={item.created_at}>{formatTime(item.created_at)}</time>
         <div className="notification-actions">
-          <Button
-            variant="outline"
-            onClick={() => state.openNotification(item)}
-          >
+          <Button variant="outline" onClick={() => open(item)}>
             Open{" "}
             {item.destination === "tasks"
               ? "Tasks"
@@ -52,7 +57,8 @@ function NotificationRow({
           </Button>
           <Button
             variant="quiet"
-            onClick={() => void state.markNotificationRead(item, isUnread)}
+            id={`notification-read-toggle-${item.id}`}
+            onClick={(event) => toggleRead(item, event.currentTarget)}
           >
             Mark as {isUnread ? "read" : "unread"}
           </Button>
@@ -75,6 +81,26 @@ export function NotificationsPage({
   helpers: PageHelpers;
 }) {
   const { pageHeader } = helpers;
+  const pendingFocus = useRef<HTMLButtonElement | null>(null);
+  const cancelFocusRestore = (target: EventTarget) => {
+    if (pendingFocus.current === target && pendingFocus.current.isConnected)
+      pendingFocus.current = null;
+  };
+  const toggleRead = async (
+    item: NotificationItem,
+    trigger: HTMLButtonElement,
+  ) => {
+    if (document.activeElement === trigger) pendingFocus.current = trigger;
+    const saved = await state.markNotificationRead(item, item.read_at === null);
+    if (!saved && pendingFocus.current === trigger) pendingFocus.current = null;
+  };
+  useLayoutEffect(() => {
+    const trigger = pendingFocus.current;
+    if (!trigger || trigger.isConnected) return;
+    pendingFocus.current = null;
+    if (document.activeElement === document.body)
+      document.getElementById(trigger.id)?.focus();
+  }, [state.notifications]);
   const newItems = state.notifications.filter((item) => item.read_at === null);
   const earlierItems = state.notifications.filter(
     (item) => item.read_at !== null,
@@ -125,7 +151,13 @@ export function NotificationsPage({
                 <h2>New</h2>
                 <div className="notification-list">
                   {newItems.map((item) => (
-                    <NotificationRow key={item.id} item={item} state={state} />
+                    <NotificationRow
+                      key={item.id}
+                      item={item}
+                      open={state.openNotification}
+                      toggleRead={toggleRead}
+                      cancelFocusRestore={cancelFocusRestore}
+                    />
                   ))}
                 </div>
               </section>
@@ -138,7 +170,13 @@ export function NotificationsPage({
                 <h2>Earlier</h2>
                 <div className="notification-list">
                   {earlierItems.map((item) => (
-                    <NotificationRow key={item.id} item={item} state={state} />
+                    <NotificationRow
+                      key={item.id}
+                      item={item}
+                      open={state.openNotification}
+                      toggleRead={toggleRead}
+                      cancelFocusRestore={cancelFocusRestore}
+                    />
                   ))}
                 </div>
               </section>

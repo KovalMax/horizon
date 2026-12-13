@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = {
@@ -202,20 +202,30 @@ export function AppLink({
   className = "",
   onNavigate,
   ariaLabel,
+  ariaCurrent,
 }: {
   to: string;
   children: ReactNode;
   className?: string;
   onNavigate: (to: string) => void;
   ariaLabel?: string;
+  ariaCurrent?: "page";
 }) {
   return (
     <a
       href={to}
       className={className}
       aria-label={ariaLabel}
+      aria-current={ariaCurrent}
       onClick={(e) => {
-        if (!e.metaKey && !e.ctrlKey && e.button === 0) {
+        if (
+          !e.defaultPrevented &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.shiftKey &&
+          !e.altKey &&
+          e.button === 0
+        ) {
           e.preventDefault();
           onNavigate(to);
         }
@@ -232,20 +242,23 @@ export function Button({
   disabled = false,
   className = "",
   type = "button",
+  id,
   "aria-label": ariaLabel,
 }: {
   children: ReactNode;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   variant?: "primary" | "outline" | "quiet";
   disabled?: boolean;
   className?: string;
   type?: "button" | "submit" | "reset";
+  id?: string;
   "aria-label"?: string;
 }) {
   return (
     <button
       className={`button ${variant} ${className}`}
       type={type}
+      id={id}
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
@@ -289,45 +302,51 @@ export function BottomBar({
   path,
   space,
   go,
-  goSpace,
   onMore,
 }: {
   path: string;
   space: SpaceSummary;
   go: (to: string) => void;
-  goSpace: (id: string, section?: string) => void;
   onMore: () => void;
 }) {
   const isHome = path === "/";
-  const isSpacePage = path.startsWith("/spaces/");
-  const current = path.split("/")[3] ?? "calendar";
+  const [, resource, routeSpaceId, routeSection] = path.split("/");
+  const isCurrentSpace = resource === "spaces" && routeSpaceId === space.id;
+  const current = routeSection ?? "calendar";
   return (
     <nav className="bottom-nav" aria-label="Primary">
-      <button className={isHome ? "active" : ""} onClick={() => go("/")}>
+      <AppLink to="/" onNavigate={go} ariaCurrent={isHome ? "page" : undefined}>
         <Icon name="layers" />
-        All
-      </button>
-      <button
-        className={isSpacePage && current === "calendar" ? "active" : ""}
-        onClick={() => goSpace(space.id, "calendar")}
-      >
-        <Icon name="calendar" />
-        Calendar
-      </button>
-      <button
-        className={isSpacePage && current === "tasks" ? "active" : ""}
-        onClick={() => goSpace(space.id, "tasks")}
-      >
-        <Icon name="list" />
-        To-dos
-      </button>
-      <button
-        className={isSpacePage && current === "places" ? "active" : ""}
-        onClick={() => goSpace(space.id, "places")}
-      >
-        <Icon name="pin" />
-        Places
-      </button>
+        <span>All</span>
+      </AppLink>
+      {[
+        ["calendar", "calendar", "Calendar"],
+        ["tasks", "list", "To-dos"],
+        ["places", "pin", "Places"],
+      ].map(([section, icon, label]) => {
+        const content = (
+          <>
+            <Icon name={icon} />
+            <span>{label}</span>
+          </>
+        );
+        return space.id ? (
+          <AppLink
+            key={section}
+            to={`/spaces/${space.id}/${section}`}
+            onNavigate={go}
+            ariaCurrent={
+              isCurrentSpace && current === section ? "page" : undefined
+            }
+          >
+            {content}
+          </AppLink>
+        ) : (
+          <button key={section} type="button" disabled>
+            {content}
+          </button>
+        );
+      })}
       <button onClick={onMore} aria-haspopup="dialog" data-more-trigger>
         <Icon name="more" />
         More

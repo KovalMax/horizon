@@ -187,13 +187,15 @@ export function TasksPage({
                 }
               }}
             >
-              <input
-                aria-label="List name"
-                name="listName"
-                placeholder="e.g. Weekend jobs"
-                maxLength={80}
-                required
-              />
+              <label className="new-list-name">
+                List name
+                <input
+                  name="listName"
+                  placeholder="e.g. Weekend jobs"
+                  maxLength={80}
+                  required
+                />
+              </label>
               <Button type="submit" disabled={state.savingTask}>
                 {state.savingTask ? "Adding…" : "Add"}
               </Button>

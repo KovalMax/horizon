@@ -300,6 +300,16 @@ export function OfflineTasks({
       (left.event.startsAt ?? "").localeCompare(right.event.startsAt ?? ""),
     );
   const hasTasks = visible.some((saved) => saved.tasks.length > 0);
+  const supportsOfflineCompletion =
+    !!navigator.locks && typeof crypto.randomUUID === "function";
+  const canCompleteOffline =
+    !storageUnavailable &&
+    supportsOfflineCompletion &&
+    visible.some(
+      (saved) =>
+        saved.space.role !== "Viewer" &&
+        saved.tasks.some((task) => task.revision !== undefined),
+    );
   const hasCalendarDownload = visible.some((saved) => saved.calendar);
   const visibleTaskIds = new Set(
     storageUnavailable
@@ -348,8 +358,9 @@ export function OfflineTasks({
             You’re offline
           </b>
           <span>
-            View downloaded plans. Task completions can sync when you reconnect;
-            other changes need a connection.
+            {canCompleteOffline
+              ? "View downloaded plans. Task completions can sync when you reconnect; other changes need a connection."
+              : "You can view downloaded plans. Changes need a connection."}
           </span>
         </div>
       )}
@@ -460,6 +471,7 @@ export function OfflineTasks({
                           done={done}
                           disabled={
                             online ||
+                            !supportsOfflineCompletion ||
                             busy ||
                             !!command ||
                             task.revision === undefined

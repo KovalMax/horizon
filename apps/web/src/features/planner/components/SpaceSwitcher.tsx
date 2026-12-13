@@ -103,7 +103,12 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
           className="switcher-create"
           onClick={() => {
             setSpaceSwitcherOpen(false);
-            setModal("space");
+            setModal(
+              "space",
+              document.querySelector<HTMLElement>(
+                "[data-space-switcher-trigger]",
+              ),
+            );
           }}
         >
           <Icon name="plus" />

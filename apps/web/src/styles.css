@@ -57,6 +57,9 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background: var(--canvas);
   color: var(--ink);
 }
@@ -89,10 +92,10 @@ select:focus-visible {
 }
 .sidebar {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top);
   display: flex;
   flex: 0 0 288px;
-  height: 100dvh;
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   flex-direction: column;
   gap: 25px;
   overflow-y: auto;
@@ -934,6 +937,10 @@ select:focus-visible {
   gap: 5px;
   cursor: pointer;
 }
+.calendar-date-picker:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
 .calendar-date-picker > strong {
   color: var(--ink);
   font-size: 15px;
@@ -1334,6 +1341,7 @@ select:focus-visible {
 .saved-place-content {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 .saved-place-title {
   display: flex;
@@ -1420,7 +1428,16 @@ select:focus-visible {
 }
 .new-task-list-form {
   display: flex;
+  align-items: flex-end;
   gap: 8px;
+}
+.new-list-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .new-task-list-form input {
   width: 100%;
@@ -1912,8 +1929,13 @@ select,
   text-align: left;
 }
 .time-zone-option:hover,
-.time-zone-option[aria-selected="true"] {
+.time-zone-option[aria-selected="true"],
+.time-zone-option[data-active="true"] {
   background: #edf4ef;
+}
+.time-zone-option[data-active="true"] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 .time-zone-option small,
 .time-zone-empty {
@@ -2274,9 +2296,9 @@ select,
   }
   .setup-checklist {
     position: fixed;
-    inset: auto 0 0;
-    width: 100%;
-    max-height: calc(100% - 24px);
+    inset: auto env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    width: auto;
+    max-height: calc(100% - 24px - env(safe-area-inset-top));
     margin: 0;
     padding-bottom: calc(14px + env(safe-area-inset-bottom));
     border-radius: var(--radius) var(--radius) 0 0;
@@ -2313,12 +2335,14 @@ select,
   display: grid;
   place-items: end center;
   background: #15201d75;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   animation: overlay-in 0.18s ease-out both;
 }
 .more-drawer {
   display: grid;
   width: min(100%, 470px);
-  max-height: 85dvh;
+  max-height: min(85dvh, calc(100dvh - env(safe-area-inset-top)));
   gap: 9px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -2609,7 +2633,7 @@ select,
   }
   .mobile-header {
     position: sticky;
-    top: 0;
+    top: env(safe-area-inset-top);
     z-index: 30;
     display: flex;
     min-height: 60px;
@@ -2767,11 +2791,12 @@ select,
     min-height: calc(56px + env(safe-area-inset-bottom));
     justify-content: space-around;
     border-top: 1px solid var(--border);
-    padding: 3px 6px env(safe-area-inset-bottom);
+    padding: 3px calc(6px + env(safe-area-inset-right))
+      env(safe-area-inset-bottom) calc(6px + env(safe-area-inset-left));
     background: #ffffffef;
     backdrop-filter: blur(12px);
   }
-  .bottom-nav button {
+  .bottom-nav :is(a, button) {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -2784,9 +2809,18 @@ select,
     font-size: 10px;
     font-weight: 650;
     cursor: pointer;
+    text-decoration: none;
   }
-  .bottom-nav button.active {
+  .bottom-nav a[aria-current="page"] {
     color: var(--primary);
+  }
+  .bottom-nav a[aria-current="page"] > span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .bottom-nav button:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   .places-grid {
     grid-template-columns: 1fr;
@@ -3538,13 +3572,9 @@ a {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .modal {
-    max-height: 92dvh;
-    padding: 20px;
+    max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top)));
+    padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
     border-radius: 26px 26px 0 0;
-  }
-  .task-modal,
-  .event-modal {
-    padding: 20px;
   }
   .task-modal > .drawer-heading,
   .event-modal > .drawer-heading {

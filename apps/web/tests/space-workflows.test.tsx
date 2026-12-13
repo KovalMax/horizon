@@ -395,7 +395,12 @@ test("signed-in Owners can edit/delete Tasks and confirm cascading List deletion
       name: /API household/,
     }),
   );
-  fireEvent.click(screen.getAllByRole("button", { name: "To-dos" })[0]!);
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Primary" })).getByRole(
+      "link",
+      { name: "To-dos" },
+    ),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Buy groceries" }));
   expect(
     within(screen.getByRole("dialog", { name: "Buy groceries" })).getByText(
@@ -1603,6 +1608,13 @@ test("Owners delete a Space and restore it from Recently deleted", async () => {
   fireEvent.change(within(deleteSpaceDialog).getByRole("textbox"), {
     target: { value: "Lost itinerary" },
   });
+  confirmDeleteSpace.focus();
+  fireEvent.keyDown(confirmDeleteSpace, { key: "Tab" });
+  expect(document.activeElement).toBe(
+    within(deleteSpaceDialog).getByRole("button", {
+      name: "Close confirmation",
+    }),
+  );
   fireEvent.click(confirmDeleteSpace);
 
   fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
@@ -1711,7 +1723,7 @@ test("Viewers see read-only planner pages without requesting Owner invitations",
     screen.getByRole("button", { name: "All (1)", pressed: true }),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save a place" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
 
   expect(
     fetchMock.mock.calls.some(

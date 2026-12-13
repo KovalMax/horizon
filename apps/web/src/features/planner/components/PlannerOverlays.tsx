@@ -8,7 +8,7 @@ import { ReminderPicker, reminderOffsetsFromForm } from "./ReminderPicker";
 
 const eventTimeValidationMessage = "The end time must be after the start time.";
 const dialogFocusableSelector =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]';
 const eventTimeZones = [
   ["Europe/Berlin", "Berlin (CET)"],
   ["Europe/Lisbon", "Lisbon (WET)"],
@@ -152,11 +152,24 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                 )
               : null;
     if (!surface) return;
-    const focusable = Array.from(
-      surface.querySelectorAll<HTMLElement>(dialogFocusableSelector),
-    ).filter((element) => element.getAttribute("aria-hidden") !== "true");
+    const getFocusable = () =>
+      Array.from(
+        surface.querySelectorAll<HTMLElement>(dialogFocusableSelector),
+      ).filter((element) => {
+        if (
+          element.tabIndex < 0 ||
+          element.matches(":disabled") ||
+          element.closest("[hidden], [inert], [aria-hidden='true']")
+        )
+          return false;
+        const closedDetails = element.closest("details:not([open])");
+        return (
+          !closedDetails ||
+          closedDetails.querySelector(":scope > summary") === element
+        );
+      });
     const initialFocus =
-      surface.querySelector<HTMLElement>("[autofocus]") ?? focusable[0];
+      surface.querySelector<HTMLElement>("[autofocus]") ?? getFocusable()[0];
     initialFocus?.focus();
 
     const trapAndDismiss = (event: KeyboardEvent) => {
@@ -180,7 +193,9 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
         }
         return;
       }
-      if (event.key !== "Tab" || focusable.length === 0) return;
+      if (event.key !== "Tab") return;
+      const focusable = getFocusable();
+      if (!focusable.length) return;
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
       if (event.shiftKey && document.activeElement === first) {
@@ -200,6 +215,14 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
     modal,
     selected?.id,
   ]);
+  const goFromMore = (path: string) => {
+    go(path);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(".main-content h1")
+        ?.focus({ preventScroll: true }),
+    );
+  };
   return (
     <>
       <SpaceSwitcher appState={appState} />
@@ -219,23 +242,27 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                 aria-label="Close More menu"
                 onClick={closeMoreMenu}
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </div>
             <nav aria-label="More" className="more-links">
-              <AppLink
-                to={`/spaces/${appState.space.id}/members`}
-                onNavigate={go}
-              >
-                <Icon name="users" /> Members & sharing
-              </AppLink>
-              <AppLink
-                to={`/spaces/${appState.space.id}/settings`}
-                onNavigate={go}
-              >
-                <Icon name="settings" /> Space settings
-              </AppLink>
-              <AppLink to="/settings" onNavigate={go}>
+              {appState.space.id && (
+                <>
+                  <AppLink
+                    to={`/spaces/${appState.space.id}/members`}
+                    onNavigate={goFromMore}
+                  >
+                    <Icon name="users" /> Members & sharing
+                  </AppLink>
+                  <AppLink
+                    to={`/spaces/${appState.space.id}/settings`}
+                    onNavigate={goFromMore}
+                  >
+                    <Icon name="settings" /> Space settings
+                  </AppLink>
+                </>
+              )}
+              <AppLink to="/settings" onNavigate={goFromMore}>
                 <Icon name="settings" /> Settings
               </AppLink>
             </nav>
@@ -277,7 +304,7 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                 aria-label="Close dialog"
                 onClick={closeModal}
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </div>
             {modal === "task" && (
@@ -681,7 +708,7 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                 aria-label="Close details"
                 onClick={() => setSelected(null)}
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </div>
             <h2 id="selected-item-title">{selected.title}</h2>
@@ -854,7 +881,7 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
                 aria-label="Close confirmation"
                 onClick={dismissConfirmation}
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </div>
             <p id="confirmation-description">{confirmation.description}</p>

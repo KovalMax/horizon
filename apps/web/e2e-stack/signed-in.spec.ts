@@ -530,6 +530,78 @@ test("signs in with the emailed code without opening the magic link", async ({
   expect(replayStatus).toBe(401);
 });
 
+test("planner states recover from load errors and the mobile switcher fits long Space names", async ({
+  page,
+}) => {
+  await signIn(page, fixtureEmail());
+  const firstList = page.getByRole("link", { name: "Start a To-do list" });
+  await expect(firstList).toBeVisible();
+  await page.getByRole("button", { name: "Events", exact: true }).click();
+  await expect(firstList).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New event" })).toBeVisible();
+  await page.getByRole("button", { name: "Everything", exact: true }).click();
+  await expect(firstList).toBeVisible();
+  const name = "Planning".repeat(10);
+  await createSpace(page, name);
+  await page.setViewportSize({ width: 320, height: 750 });
+  const switcher = page.getByRole("button", {
+    name: `Switch Space. Current: ${name}`,
+  });
+  await switcher.click();
+  const sheet = page.getByRole("dialog", { name: "Switch Space" });
+  await expect(sheet.getByText(name, { exact: true })).toBeVisible();
+  expect(
+    await sheet.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
+  await switcher.click();
+  await page.mouse.click(2, 2);
+  await expect(sheet).toHaveCount(0);
+  await expect(switcher).toBeFocused();
+  await switcher.click();
+  await sheet.getByRole("button", { name: new RegExp(name) }).focus();
+  await page.keyboard.press("Enter");
+  await expect(switcher).toBeFocused();
+  await switcher.click();
+  await sheet.getByRole("button", { name: /^All Spaces/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Switch Space. Current: All Spaces" }),
+  ).toBeFocused();
+
+  const notificationRequest = "**/api/notifications?*";
+  let release = () => {};
+  const fail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(notificationRequest, async (route) => {
+    await fail;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto("/notifications");
+  try {
+    await expect(page.getByRole("status")).toContainText(
+      "Loading notifications…",
+    );
+    await expect(
+      page.getByRole("heading", { name: "You’re all caught up" }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("alert")).toContainText(
+    "Notifications couldn’t load",
+  );
+  await page.unroute(notificationRequest);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "You’re all caught up" }),
+  ).toBeVisible();
+});
+
 test("the installable app launches cached To-dos offline", async ({ page }) => {
   await signIn(page, fixtureEmail());
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(

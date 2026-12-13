@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { dateLabel } from "../domain";
 import type { PlannerAppState } from "../usePlannerApp";
 import { AppLink, Button, Icon } from "../../../shared/ui";
-import { SpaceSwitcher } from "./SpaceSwitcher";
+import { dismissSpaceSwitcher, SpaceSwitcher } from "./SpaceSwitcher";
 import { SavedPlaceFields } from "./SavedPlaceFields";
 import { ReminderPicker, reminderOffsetsFromForm } from "./ReminderPicker";
 
@@ -176,14 +176,7 @@ export function PlannerOverlays({ appState }: { appState: PlannerAppState }) {
             0,
           );
         } else if (latest.appState.spaceSwitcherOpen) {
-          latest.appState.setSpaceSwitcherOpen(false);
-          window.setTimeout(
-            () =>
-              document
-                .querySelector<HTMLElement>("[data-space-switcher-trigger]")
-                ?.focus(),
-            0,
-          );
+          dismissSpaceSwitcher(latest.appState.setSpaceSwitcherOpen);
         }
         return;
       }

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { PlannerAppState, PageHelpers } from "./context";
 import { Button, Icon, SpaceGlyph } from "../../../shared/ui";
+import {
+  PlannerEmpty,
+  PlannerError,
+  PlannerLoading,
+} from "../components/PlannerContentState";
 
 export function TasksPage({
   state,
@@ -24,6 +29,7 @@ export function TasksPage({
     Set<string>
   >(() => new Set());
   const tasksReady = tasksStatus === "ready";
+  const lists = taskLists[space.id] ?? [];
   return (
     <>
       <div className="space-context-tag">
@@ -47,22 +53,30 @@ export function TasksPage({
           change them.
         </p>
       )}
-      {tasksStatus === "loading" && <p role="status">Loading To-dos…</p>}
+      {(tasksStatus === "idle" || tasksStatus === "loading") && (
+        <PlannerLoading label="Loading To-dos…" />
+      )}
       {tasksStatus === "error" && (
-        <section
-          className="tasks-error-card"
-          aria-labelledby="tasks-error-title"
-        >
-          <div>
-            <h2 id="tasks-error-title">To-dos couldn’t load</h2>
-            <p role="alert">{taskError}</p>
-          </div>
-          <Button onClick={retryTasks}>Try again</Button>
-        </section>
+        <PlannerError
+          title="To-dos couldn’t load"
+          message={taskError}
+          retry={retryTasks}
+          retryLabel="Try again"
+        />
       )}
       {taskError && tasksStatus !== "error" && <p role="alert">{taskError}</p>}
+      {tasksReady &&
+        !canManage &&
+        !lists.length &&
+        state.listsNextOffset === null && (
+          <PlannerEmpty
+            icon="list"
+            title="No To-do lists yet"
+            description="To-do lists for this Space will appear here."
+          />
+        )}
       <div className="tasks-page-grid" hidden={!tasksReady}>
-        {(taskLists[space.id] ?? []).map((list) => {
+        {lists.map((list) => {
           const rows = tasks.filter(
             (t) => t.space === space.id && t.list === list,
           );
@@ -145,8 +159,21 @@ export function TasksPage({
           );
         })}
         {canManage && (
-          <section className="new-task-list-card">
+          <section
+            className={`new-task-list-card${lists.length === 0 ? " first-task-list" : ""}`}
+          >
+            {lists.length === 0 && (
+              <span className="planner-state-icon">
+                <Icon name="list" size={24} />
+              </span>
+            )}
             <h2>New list</h2>
+            {lists.length === 0 && (
+              <p>
+                Start a To-do list for groceries, errands, or anything you want
+                to get done.
+              </p>
+            )}
             <form
               className="new-task-list-form"
               onSubmit={async (event) => {

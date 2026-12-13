@@ -11,6 +11,7 @@ import {
 } from "../../shared/ui";
 import { PlannerOverlays } from "./components/PlannerOverlays";
 import { AuthScreen } from "../auth/AuthScreen";
+import { SessionRestoreScreen } from "../auth/SessionRestoreScreen";
 import type { AuthState } from "../auth/useAuth";
 import { PlannerTour } from "./PlannerTour";
 import { getSetupCount, SetupChecklist } from "./SetupChecklist";
@@ -26,11 +27,7 @@ export function PlannerShell({
   const tourPending = authState.account?.onboarding_status === "tour_pending";
   const showTour = tourRequested ?? tourPending;
   if (authState.restoring) {
-    return (
-      <main className="welcome-card auth-card" role="status">
-        Restoring your Horizon session…
-      </main>
-    );
+    return <SessionRestoreScreen />;
   }
   const {
     ready,
@@ -210,6 +207,7 @@ export function PlannerShell({
           <button
             className="mobile-space-switch"
             data-space-switcher-trigger
+            aria-label={`Switch Space. Current: ${isSpacePage ? space.name : "All Spaces"}`}
             aria-expanded={spaceSwitcherOpen}
             aria-haspopup="dialog"
             onClick={() => setSpaceSwitcherOpen(!spaceSwitcherOpen)}
@@ -217,10 +215,11 @@ export function PlannerShell({
             <SpaceGlyph space={isSpacePage ? space : undefined} />
             <span>
               <small>{isSpacePage ? "Space" : "Showing"}</small>
-              <b>{isSpacePage ? space.name : "All Spaces"}</b>
+              <b title={isSpacePage ? space.name : "All Spaces"}>
+                {isSpacePage ? space.name : "All Spaces"}
+              </b>
             </span>
             <Icon name="chevron-down" size={16} />
-            <span className="visually-hidden">Switch Space</span>
           </button>
           <div>
             <AppLink

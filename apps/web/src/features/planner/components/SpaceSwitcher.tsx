@@ -50,7 +50,7 @@ export function SpaceSwitcher({ appState }: { appState: PlannerAppState }) {
             aria-label="Close Space switcher"
             onClick={closeAndRestoreFocus}
           >
-            ×
+            <Icon name="close" size={18} />
           </button>
         </div>
         <nav aria-label="Spaces" className="switcher-options">

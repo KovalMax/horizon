@@ -547,8 +547,26 @@ test("planner states recover from load errors and the mobile switcher fits long 
   const switcher = page.getByRole("button", {
     name: `Switch Space. Current: ${name}`,
   });
+  const triggerBadge = switcher.locator(".space-glyph");
+  await expect(triggerBadge).toHaveCSS("border-radius", "50%");
   await switcher.click();
   const sheet = page.getByRole("dialog", { name: "Switch Space" });
+  const currentBadge = sheet
+    .getByRole("button", { name: new RegExp(name) })
+    .locator(".space-glyph");
+  await expect(currentBadge).toHaveCSS("width", "36px");
+  for (const badge of [triggerBadge, currentBadge]) {
+    expect(
+      await badge.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const icon = element.querySelector("svg")!.getBoundingClientRect();
+        return (
+          Math.abs(box.x + box.width / 2 - icon.x - icon.width / 2) <= 1 &&
+          Math.abs(box.y + box.height / 2 - icon.y - icon.height / 2) <= 1
+        );
+      }),
+    ).toBe(true);
+  }
   await expect(sheet.getByText(name, { exact: true })).toBeVisible();
   expect(
     await sheet.evaluate(

@@ -249,7 +249,6 @@ export function PlannerShell({
           path={path}
           space={space}
           go={go}
-          goSpace={goSpace}
           onMore={() => setMobileMenu(true)}
         />
       </div>

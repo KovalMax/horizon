@@ -42,7 +42,11 @@ function defaultSettings() {
   };
 }
 
-async function setup(path: string, continuation?: string) {
+async function setup(
+  path: string,
+  continuation?: string,
+  readResponseGate?: Promise<void>,
+) {
   window.history.replaceState({}, "", "/auth/complete#token=one-time-secret");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   let readAt: string | null = null;
@@ -101,6 +105,7 @@ async function setup(path: string, continuation?: string) {
         url === `/api/notifications/${notification.id}/read` &&
         init?.method === "PUT"
       ) {
+        await readResponseGate;
         readAt = JSON.parse(String(init.body)).read
           ? "2026-11-14T10:00:00Z"
           : null;
@@ -155,7 +160,9 @@ test("inbox displays persisted items and supports explicit read state", async ()
   expect(screen.getByLabelText("New notification")).toBeTruthy();
   expect(screen.getByText("Renew home insurance")).toBeTruthy();
   expect(screen.getByText("Linden Street Home")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Mark as read" }));
+  const markRead = screen.getByRole("button", { name: "Mark as read" });
+  markRead.focus();
+  fireEvent.click(markRead);
 
   await waitFor(() => {
     expect(fetchMock).toHaveBeenCalledWith(
@@ -166,9 +173,10 @@ test("inbox displays persisted items and supports explicit read state", async ()
       }),
     );
   });
-  expect(
-    await screen.findByRole("button", { name: "Mark as unread" }),
-  ).toBeTruthy();
+  const markUnread = await screen.findByRole("button", {
+    name: "Mark as unread",
+  });
+  expect(document.activeElement).toBe(markUnread);
   fireEvent.click(screen.getByRole("button", { name: "Mark as unread" }));
   expect(
     await screen.findByRole("button", { name: "Mark as read" }),
@@ -180,6 +188,26 @@ test("inbox displays persisted items and supports explicit read state", async ()
       expect.objectContaining({ method: "POST" }),
     ),
   );
+});
+
+test("a delayed notification update does not steal focus after the user leaves the action", async () => {
+  const gate = Promise.withResolvers<void>();
+  const fetchMock = await setup("/notifications", undefined, gate.promise);
+  const markRead = await screen.findByRole("button", { name: "Mark as read" });
+  markRead.focus();
+  fireEvent.click(markRead);
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/notifications/${notification.id}/read`,
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  markRead.blur();
+  gate.resolve();
+  const newAction = await screen.findByRole("button", {
+    name: "Mark as unread",
+  });
+  expect(document.activeElement).not.toBe(newAction);
 });
 
 test("inbox prefers a cursor over an offset when loading older notifications", async () => {

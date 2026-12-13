@@ -209,14 +209,15 @@ export function usePlannerApp(
     focusReturnTarget.current = null;
     if (target) restoreConfirmationFocus(target);
   };
-  const setModal = (next: ModalKind) => {
+  const setModal = (next: ModalKind, returnFocus?: HTMLElement | null) => {
+    const target = returnFocus ?? document.activeElement;
     if (
       next &&
       !selected &&
       !focusReturnTarget.current &&
-      document.activeElement instanceof HTMLElement
+      target instanceof HTMLElement
     ) {
-      focusReturnTarget.current = document.activeElement;
+      focusReturnTarget.current = target;
     }
     setModalState(next);
   };

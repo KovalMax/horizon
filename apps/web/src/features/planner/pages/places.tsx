@@ -135,6 +135,11 @@ export function PlacesPage({
                     <button
                       className="place-remove"
                       type="button"
+                      aria-label={
+                        state.removingPlaceId === place.id
+                          ? `Removing ${place.name}`
+                          : `Remove ${place.name}`
+                      }
                       disabled={state.removingPlaceId === place.id}
                       onClick={() =>
                         state.requestConfirmation({

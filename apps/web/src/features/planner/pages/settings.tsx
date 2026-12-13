@@ -67,6 +67,7 @@ export function SettingsPage({
   } = state;
   const [timeZoneSearch, setTimeZoneSearch] = useState("");
   const [timeZonePickerOpen, setTimeZonePickerOpen] = useState(false);
+  const [activeTimeZoneIndex, setActiveTimeZoneIndex] = useState(-1);
   const timeZonePickerRef = useRef<HTMLDivElement>(null);
   const selectedTimeZone = timeZones.find((zone) => zone.value === timeZone);
   const visibleTimeZones = timeZones.filter((zone) =>
@@ -74,6 +75,21 @@ export function SettingsPage({
       .toLocaleLowerCase()
       .includes(timeZoneSearch.trim().toLocaleLowerCase()),
   );
+  const activeOption =
+    timeZonePickerOpen && visibleTimeZones[activeTimeZoneIndex]
+      ? `time-zone-option-${activeTimeZoneIndex}`
+      : undefined;
+  const closeTimeZonePicker = () => {
+    setTimeZonePickerOpen(false);
+    setTimeZoneSearch("");
+    setActiveTimeZoneIndex(-1);
+  };
+  useEffect(() => {
+    if (activeOption)
+      document
+        .getElementById(activeOption)
+        ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOption]);
   useEffect(() => {
     if (!timeZonePickerOpen) return;
     const closeOnOutsideClick = (event: MouseEvent) => {
@@ -81,21 +97,12 @@ export function SettingsPage({
         event.target instanceof Node &&
         !timeZonePickerRef.current?.contains(event.target)
       ) {
-        setTimeZonePickerOpen(false);
-        setTimeZoneSearch("");
+        closeTimeZonePicker();
       }
     };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setTimeZonePickerOpen(false);
-      setTimeZoneSearch("");
-    };
     document.addEventListener("click", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape, true);
     return () => {
       document.removeEventListener("click", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape, true);
     };
   }, [timeZonePickerOpen]);
   const { pageHeader } = helpers;
@@ -117,7 +124,10 @@ export function SettingsPage({
               role="combobox"
               aria-autocomplete="list"
               aria-expanded={timeZonePickerOpen}
-              aria-controls="time-zone-options"
+              aria-controls={
+                timeZonePickerOpen ? "time-zone-options" : undefined
+              }
+              aria-activedescendant={activeOption}
               value={
                 timeZonePickerOpen
                   ? timeZoneSearch
@@ -128,19 +138,36 @@ export function SettingsPage({
                 setTimeZonePickerOpen(true);
               }}
               onClick={() => setTimeZonePickerOpen(true)}
+              onBlur={closeTimeZonePicker}
               onChange={(event) => {
                 setTimeZoneSearch(event.target.value);
                 setTimeZonePickerOpen(true);
+                setActiveTimeZoneIndex(0);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  setTimeZonePickerOpen(false);
-                  setTimeZoneSearch("");
-                } else if (event.key === "Enter" && visibleTimeZones[0]) {
+                if (event.nativeEvent.isComposing || event.keyCode === 229)
+                  return;
+                if (event.key === "Escape" && timeZonePickerOpen) {
                   event.preventDefault();
-                  setTimeZone(visibleTimeZones[0].value);
-                  setTimeZonePickerOpen(false);
-                  setTimeZoneSearch("");
+                  closeTimeZonePicker();
+                } else if (
+                  event.key === "ArrowDown" ||
+                  event.key === "ArrowUp"
+                ) {
+                  event.preventDefault();
+                  setTimeZonePickerOpen(true);
+                  const last = visibleTimeZones.length - 1;
+                  setActiveTimeZoneIndex((index) =>
+                    event.key === "ArrowDown"
+                      ? Math.min(last, index + 1)
+                      : index < 0
+                        ? last
+                        : Math.max(0, index - 1),
+                  );
+                } else if (event.key === "Enter" && activeOption) {
+                  event.preventDefault();
+                  setTimeZone(visibleTimeZones[activeTimeZoneIndex].value);
+                  closeTimeZonePicker();
                 }
               }}
               placeholder="Search city, region, or GMT offset"
@@ -154,9 +181,14 @@ export function SettingsPage({
                 aria-label="Time zones"
               >
                 {visibleTimeZones.length ? (
-                  visibleTimeZones.map((zone) => (
+                  visibleTimeZones.map((zone, index) => (
                     <button
+                      id={`time-zone-option-${index}`}
                       className="time-zone-option"
+                      data-active={
+                        index === activeTimeZoneIndex ? "true" : undefined
+                      }
+                      tabIndex={-1}
                       type="button"
                       role="option"
                       aria-selected={zone.value === timeZone}
@@ -164,8 +196,7 @@ export function SettingsPage({
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setTimeZone(zone.value);
-                        setTimeZonePickerOpen(false);
-                        setTimeZoneSearch("");
+                        closeTimeZonePicker();
                       }}
                     >
                       <span>{zone.label}</span>

@@ -576,6 +576,12 @@ test("planner states recover from load errors and the mobile switcher fits long 
   await page.keyboard.press("Escape");
   await expect(switcher).toBeFocused();
   await switcher.click();
+  await sheet.getByRole("button", { name: "New shared Space" }).click();
+  const createDialog = page.getByRole("dialog", { name: "New shared Space" });
+  await expect(createDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
+  await switcher.click();
   await page.mouse.click(2, 2);
   await expect(sheet).toHaveCount(0);
   await expect(switcher).toBeFocused();
@@ -1146,6 +1152,29 @@ test("the mobile time-zone list does not block the reminder time", async ({
   await page.keyboard.press("Escape");
   await expect(options).toBeHidden();
   await expect(timeZone).toBeFocused();
+  await timeZone.press("ArrowDown");
+  await expect(options.locator('[data-active="true"]')).toHaveCount(1);
+  const initialOption = await timeZone.getAttribute("aria-activedescendant");
+  await timeZone.press("ArrowDown");
+  await expect(timeZone).not.toHaveAttribute(
+    "aria-activedescendant",
+    initialOption!,
+  );
+  const selectedLabel = await options
+    .locator('[data-active="true"] span')
+    .textContent();
+  await timeZone.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(options).toBeVisible();
+  await timeZone.press("Enter");
+  await expect(timeZone).toHaveValue(selectedLabel!);
+  await expect(options).toBeHidden();
+  await timeZone.press("ArrowDown");
+  await expect(
+    options.locator('[role="option"]:not([tabindex="-1"])'),
+  ).toHaveCount(0);
+  await timeZone.press("Tab");
+  await expect(timeZone).not.toBeFocused();
+  await expect(options).toBeHidden();
 });
 
 test("reviews and saves a Maps place with appended notes on mobile", async ({
@@ -1258,6 +1287,15 @@ test("Saved places filters expose selection and count only the current Space", a
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Grove shop" })).toHaveCount(
     0,
+  );
+  await page.setViewportSize({ width: 320, height: 750 });
+  const longName = "Market".repeat(20);
+  await savePlace(longName, "Groceries");
+  await expect(
+    page.getByRole("button", { name: `Remove ${longName}` }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
   );
 });
 
@@ -1457,7 +1495,10 @@ test("mobile WebKit keeps planner date and time fields inside their sheets", asy
     await drawer.getByRole("link", { name: "Space settings" }).tap();
     await expect(drawer).toBeHidden();
 
-    await page.getByRole("button", { name: "To-dos", exact: true }).tap();
+    await page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "To-dos", exact: true })
+      .tap();
     await page.getByRole("button", { name: "New Task", exact: true }).tap();
     const task = page.getByRole("dialog", { name: "New Task" });
     await expect(task.getByLabel("Due time (optional)")).toBeDisabled();

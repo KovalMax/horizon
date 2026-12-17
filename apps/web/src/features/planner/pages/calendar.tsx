@@ -111,7 +111,7 @@ export function CalendarPage({
             <div className="calendar-toolbar" data-tour="calendar">
               <label className="calendar-date-picker">
                 <strong>{monthLabel}</strong>
-                <span aria-hidden="true">⌄</span>
+                <Icon name="chevron-down" size={16} />
                 <span className="visually-hidden">Choose a date</span>
                 <input
                   aria-label="Choose a date"

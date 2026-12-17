@@ -459,6 +459,7 @@ test("signs in with the emailed code without opening the magic link", async ({
     "Stay in the loop",
   ].entries()) {
     const heading = tour.getByRole("heading", { name: title });
+    const finalStep = title === "Stay in the loop";
     await expect(heading).toBeFocused();
     await expect(tour.getByText(`Step ${index + 1} of 5`)).toBeVisible();
     if (index === 1) {
@@ -469,8 +470,42 @@ test("signs in with the emailed code without opening the magic link", async ({
       await tour.getByRole("button", { name: "Next" }).click();
       await expect(heading).toBeFocused();
     }
+    if (title === "Save the places you visit often") {
+      await page.setViewportSize({ width: 1280, height: 850 });
+    }
+    if (finalStep) {
+      await expect(page).toHaveURL(/\/notifications$/);
+      const finish = tour.getByRole("button", { name: "Finish" });
+      const card = tour.locator(".planner-tour-card");
+      const bottomNav = page.getByRole("navigation", {
+        name: "Primary",
+        includeHidden: true,
+      });
+      for (const [width, height] of [
+        [1280, 850],
+        [320, 750],
+        [390, 844],
+        [667, 280],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await finish.click({ trial: true });
+        const bounds = (await card.boundingBox())!;
+        const nav = await bottomNav.boundingBox();
+        const usableBottom = nav?.y ?? height;
+        expect(Math.abs(bounds.x + bounds.width / 2 - width / 2)).toBeLessThan(
+          2,
+        );
+        expect(
+          Math.abs(bounds.y + bounds.height / 2 - usableBottom / 2),
+        ).toBeLessThan(nav ? 16 : 2);
+        expect(bounds.y).toBeGreaterThanOrEqual(0);
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(usableBottom);
+        await expect(finish).toBeInViewport();
+      }
+      await page.setViewportSize({ width: 320, height: 750 });
+    }
     await tour
-      .getByRole("button", { name: index === 4 ? "Finish" : "Next" })
+      .getByRole("button", { name: finalStep ? "Finish" : "Next" })
       .click();
   }
   await completeChecklist(page);

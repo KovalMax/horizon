@@ -947,9 +947,9 @@ select:focus-visible {
   font-weight: 750;
   white-space: nowrap;
 }
-.calendar-date-picker > span[aria-hidden="true"] {
+.calendar-date-picker > svg {
+  flex: none;
   color: var(--muted);
-  font-size: 16px;
 }
 .calendar-date-picker input {
   position: absolute;

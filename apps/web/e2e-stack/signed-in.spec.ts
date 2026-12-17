@@ -469,6 +469,33 @@ test("signs in with the emailed code without opening the magic link", async ({
       await tour.getByRole("button", { name: "Next" }).click();
       await expect(heading).toBeFocused();
     }
+    if (index === 4) {
+      await expect(page.locator('[data-tour="notifications"]')).toBeVisible();
+      const finish = tour.getByRole("button", { name: "Finish" });
+      const card = tour.locator(".planner-tour-card");
+      for (const [width, height, bottomNavHeight] of [
+        [320, 750, 72],
+        [390, 844, 72],
+        [1280, 850, 0],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await finish.click({ trial: true });
+        await expect
+          .poll(async () => {
+            const bounds = await card.boundingBox();
+            if (!bounds) return Infinity;
+            return Math.max(
+              Math.abs(bounds.x + bounds.width / 2 - width / 2),
+              Math.abs(
+                bounds.y + bounds.height / 2 - (height - bottomNavHeight) / 2,
+              ),
+            );
+          })
+          .toBeLessThan(2);
+        await expect(finish).toBeInViewport();
+      }
+      await page.setViewportSize({ width: 320, height: 750 });
+    }
     await tour
       .getByRole("button", { name: index === 4 ? "Finish" : "Next" })
       .click();

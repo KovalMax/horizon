@@ -95,7 +95,7 @@ export function PlannerTour({
   }, [onClose]);
 
   useLayoutEffect(() => {
-    if (!step || path !== expectedPath) return;
+    if (!step || last || path !== expectedPath) return;
     const main = document.querySelector(".main-content");
     const card = cardRef.current;
     if (!main || !card) return;
@@ -164,7 +164,7 @@ export function PlannerTour({
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [step, path, expectedPath]);
+  }, [step, last, path, expectedPath]);
 
   const goTo = (nextIndex: number) => {
     const next = steps[nextIndex];

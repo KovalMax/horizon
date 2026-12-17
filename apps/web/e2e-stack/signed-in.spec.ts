@@ -525,7 +525,21 @@ test("signs in with the emailed code without opening the magic link", async ({
   });
   await page.getByRole("button", { name: "Open setup checklist" }).click();
   await expect(checklist.getByRole("status")).toHaveText("4 of 4 done");
-  await expect(checklist).toHaveCSS("bottom", "0px");
+  for (const [width, height] of [
+    [320, 750],
+    [390, 844],
+    [667, 280],
+    [1280, 850],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await checklist.getByRole("button", { name: "All set" }).click({
+      trial: true,
+    });
+    const bounds = (await checklist.boundingBox())!;
+    expect(Math.abs(bounds.x + bounds.width / 2 - width / 2)).toBeLessThan(2);
+    expect(Math.abs(bounds.y + bounds.height / 2 - height / 2)).toBeLessThan(2);
+  }
+  await page.setViewportSize({ width: 320, height: 750 });
   await page.mouse.click(2, 2);
   await expect(checklist).toHaveCount(0);
   const replay = page.getByRole("button", { name: "Replay the tour" });

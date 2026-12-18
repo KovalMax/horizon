@@ -133,7 +133,11 @@ export function CalendarPage({
                   }}
                 />
               </label>
-              <div className="calendar-toolbar-actions">
+              <div
+                className="calendar-toolbar-actions"
+                role="group"
+                aria-label="Calendar navigation"
+              >
                 <Button
                   variant="outline"
                   disabled={calendarDay === 0}
@@ -143,17 +147,17 @@ export function CalendarPage({
                 </Button>
                 <Button
                   variant="quiet"
-                  aria-label="Previous week"
+                  aria-label="Previous day"
                   disabled={calendarDay <= -14}
-                  onClick={() => setCalendarDay(Math.max(-14, calendarDay - 7))}
+                  onClick={() => setCalendarDay(Math.max(-14, calendarDay - 1))}
                 >
                   ‹
                 </Button>
                 <Button
                   variant="quiet"
-                  aria-label="Next week"
+                  aria-label="Next day"
                   disabled={calendarDay >= 180}
-                  onClick={() => setCalendarDay(Math.min(180, calendarDay + 7))}
+                  onClick={() => setCalendarDay(Math.min(180, calendarDay + 1))}
                 >
                   ›
                 </Button>
@@ -250,49 +254,25 @@ export function CalendarPage({
             </div>
             <section className="calendar-selected-day" aria-live="polite">
               <div className="calendar-section-heading">
-                <div>
-                  <h2>
-                    {calendarDay === 0
-                      ? "Today"
-                      : calendarDay === 1
-                        ? "Tomorrow"
-                        : dateForOffset(calendarDay).toLocaleDateString(
-                            undefined,
-                            { weekday: "long" },
-                          )}
-                    <span>
-                      {" "}
-                      · {dateLabel(calendarDay, true).replace(/^[^ ]+ /, "")}
-                    </span>
-                  </h2>
-                  <p>
-                    {selectedEvents.length === 0
-                      ? "Nothing planned"
-                      : `${selectedEvents.length} ${selectedEvents.length === 1 ? "event" : "events"}`}
-                  </p>
-                </div>
-                <div className="calendar-toolbar-actions">
-                  <Button
-                    variant="quiet"
-                    aria-label="Previous day"
-                    disabled={calendarDay <= -14}
-                    onClick={() =>
-                      setCalendarDay(Math.max(-14, calendarDay - 1))
-                    }
-                  >
-                    ‹
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    aria-label="Next day"
-                    disabled={calendarDay >= 180}
-                    onClick={() =>
-                      setCalendarDay(Math.min(180, calendarDay + 1))
-                    }
-                  >
-                    ›
-                  </Button>
-                </div>
+                <h2>
+                  {calendarDay === 0
+                    ? "Today"
+                    : calendarDay === 1
+                      ? "Tomorrow"
+                      : dateForOffset(calendarDay).toLocaleDateString(
+                          undefined,
+                          { weekday: "long" },
+                        )}
+                  <span>
+                    {" "}
+                    · {dateLabel(calendarDay, true).replace(/^[^ ]+ /, "")}
+                  </span>
+                </h2>
+                <p>
+                  {selectedEvents.length === 0
+                    ? "Nothing planned"
+                    : `${selectedEvents.length} ${selectedEvents.length === 1 ? "event" : "events"}`}
+                </p>
               </div>
               {loadingEvents && selectedEvents.length > 0 && (
                 <p role="status">Loading Calendar events…</p>

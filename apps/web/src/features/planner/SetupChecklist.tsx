@@ -117,7 +117,7 @@ export function SetupChecklist({
         Settings.
       </p>
       <p role="status">{done} of 4 done</p>
-      <ul className="setup-checklist-items">
+      <ul className="setup-checklist-items" role="list">
         {items.map((item) => (
           <li key={item.action}>
             <div>
@@ -128,7 +128,7 @@ export function SetupChecklist({
               <span className="setup-checklist-done">Done</span>
             ) : (
               <Button
-                variant="outline"
+                variant="quiet"
                 disabled={
                   !progress || (item.action !== "space" && !hasPersonalSpace)
                 }

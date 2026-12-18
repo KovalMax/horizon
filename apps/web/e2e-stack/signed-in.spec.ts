@@ -130,6 +130,21 @@ async function completeChecklist(page: Page) {
     name: "Your Horizon, ready to go",
   });
   await expect(checklist.getByRole("status")).toHaveText("0 of 4 done");
+  await page.setViewportSize({ width: 320, height: 360 });
+  const actions = checklist.getByRole("list").getByRole("button");
+  await expect(actions).toHaveCount(4);
+  for (const action of await actions.all()) {
+    await action.click({ trial: true });
+  }
+  await checklist.getByRole("button", { name: "I’ll do this later" }).click({
+    trial: true,
+  });
+  expect(
+    await checklist.evaluate(
+      (dialog) => dialog.scrollWidth - dialog.clientWidth,
+    ),
+  ).toBe(0);
+  await page.setViewportSize({ width: 320, height: 750 });
   await checklist.getByRole("button", { name: "Create list" }).click();
   const listForm = page.getByRole("dialog", { name: "New list" });
   await listForm.getByLabel("List name").fill("First checklist list");
@@ -1077,6 +1092,45 @@ test("upcoming events expire at their end time and all-day reminders can be save
   ).toBeVisible();
   await page.goto(`${calendar}/calendar`);
   await expect(page.getByRole("button", { name: "Timed event" })).toBeVisible();
+});
+
+test("moves one Calendar day across a month boundary and updates the agenda", async ({
+  page,
+}) => {
+  await signIn(page, fixtureEmail());
+  await page.clock.setFixedTime(new Date("2026-12-31T12:00:00Z"));
+  await createSpace(page, "Day navigation");
+  await page.getByRole("button", { name: "New event", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New event" });
+  await editor
+    .getByRole("textbox", { name: "Title" })
+    .fill("Year-end planning");
+  await editor.getByRole("button", { name: "Add event" }).click();
+
+  const calendar = page.getByRole("region", { name: "Space calendar" });
+  const navigation = calendar.getByRole("group", {
+    name: "Calendar navigation",
+  });
+  const dates = calendar.getByRole("group", { name: "Choose a date" });
+  const today = dates.getByRole("button", { name: /31 December, today/i });
+  const tomorrow = dates.getByRole("button", { name: /\b1 January/i });
+  const event = calendar.getByRole("button", { name: "Year-end planning" });
+  await expect(event).toBeVisible();
+  await expect(today).toHaveAttribute("aria-pressed", "true");
+
+  await navigation.getByRole("button", { name: "Next day" }).click();
+  await expect(tomorrow).toHaveAttribute("aria-pressed", "true");
+  await expect(event).toHaveCount(0);
+  await navigation.getByRole("button", { name: "Previous day" }).click();
+  await expect(today).toHaveAttribute("aria-pressed", "true");
+  await expect(event).toBeVisible();
+
+  await today.press("ArrowRight");
+  await expect(tomorrow).toBeFocused();
+  await expect(tomorrow).toHaveAttribute("aria-pressed", "true");
+  await tomorrow.press("ArrowLeft");
+  await expect(today).toBeFocused();
+  await expect(today).toHaveAttribute("aria-pressed", "true");
 });
 
 test("confirms whether to cancel one occurrence or delete a Calendar series", async ({
